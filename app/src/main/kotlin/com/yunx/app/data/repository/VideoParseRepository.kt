@@ -80,7 +80,7 @@ class VideoParseRepository internal constructor(
         val previous = settings.lastParsedAt(resolved.url)
         if (previous > 0) {
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(previous))
-            notices += AppStrings.get(R.string.em_link_parsed_before, stamp)
+            notices += AppStrings.get(R.string.em_link_parsed_before)
         }
         settings.markParsed(resolved.url)
         if (notices.isNotEmpty()) {

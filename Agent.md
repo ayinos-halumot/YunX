@@ -2752,6 +2752,13 @@ private const val PREEMPT_ENDGAME_MIN_AGE_MS = 3_000L
 4. **同链接内容折叠**：`buildDownloadEntries` 在文件夹组之外，把**没建文件夹**的任务按
    `平台 + 去掉末尾 (_video)?_数字 的标题` 归组，组内 ≥2 条即折叠（组名用该标题）。
 
+**2026-11-29 体验修复（1.5.4-dev10）**：
+① 结果页网格改 ：手机两列、平板自动三列及以上（104dp 时手机上会变三列，图太小）；
+② 下载页「回到最新」改为实底胶囊按钮（Surface+CircleShape+阴影），列表底部留白 96→132dp，不再与任务卡片文字重叠；
+③ 重复解析提示改为「该链接已重复解析，本次按最新内容解析」，去掉无意义的 {0}；
+④ B 站多 P：遍历 pages[] 逐 P 取流（DASH/durl），文件名带 _P<n>_分P标题，单个 P 失败跳过、全失败才报错；
+⑤ 删除四个死函数（ImageNoteContent/VideoMediaRow/InlineVideoPlayer/firstVideoOf）、旧 MPVIDEO 正则、未用导入、18 个解析服务字符串。
+
 **2026-11-29 撤销解析服务 + 修公众号视频（1.5.4-dev9）**：
 ① 彻底移除「外部解析服务」（ResolverHub/ResolverRegistry/设置页二级页/MainScreen 路由/设置持久化），sph 恢复为明确「不支持」提示；
 ② 修正 dev7 里未真正落地的公众号视频修复：mpvideo 直链先 `decodeWechatUrl` 解 `\x26` 再匹配（旧正则会在反斜杠处截断丢掉 auth_key → 403），

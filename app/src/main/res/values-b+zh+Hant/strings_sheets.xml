@@ -121,24 +121,6 @@
     <string name="sh_section_audios">音樂</string>
     <string name="sh_section_text">文案</string>
 
-    <string name="settings_resolver_section">解析服務</string>
-    <string name="settings_resolver_desc">遇到看不到影片的連結（如視頻號 sph）時，依序嘗試下面的第三方解析介面。</string>
-    <string name="settings_resolver_add">新增解析介面</string>
-    <string name="settings_resolver_add_desc">填位址模板，用 {url} 或 {id} 佔位</string>
-    <string name="settings_resolver_reset">恢復預設介面</string>
-    <string name="settings_resolver_reset_desc">恢復內建預設（自訂的會被覆蓋）</string>
-    <string name="settings_resolver_edit">編輯解析介面</string>
-    <string name="settings_resolver_name">名稱</string>
-    <string name="settings_resolver_template">位址模板</string>
-    <string name="settings_resolver_key">API Key（選填）</string>
-    <string name="settings_resolver_save">儲存</string>
-    <string name="settings_resolver_delete">刪除</string>
-    <string name="rs_resolver_bad_template">模板無效（需含 {url} 或 {id}）</string>
-    <string name="rs_resolver_http_error">介面回傳 HTTP %1$d</string>
-    <string name="rs_resolver_no_media">介面未解析到媒體</string>
-    <string name="rs_resolver_ok">解析成功：%1$d 個媒體</string>
-    <string name="rs_resolver_failed">解析失敗：%2$s</string>
     <string name="dl_back_to_latest">回到最新</string>
 
-    <string name="settings_resolver_entry_desc">接入第三方解析介面，用於視頻號等看不到影片的連結</string>
 </resources>

@@ -34,8 +34,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -146,7 +144,6 @@ fun VideoResultSection(
         result.medias.filter { it.kind == VideoMediaKind.IMAGE && it.url.isNotBlank() }
     }
     // 全是图片 = 图片笔记，走网格；只要含视频/音频就仍按行展示（清晰度/大小得用文字说明）
-    val isImageNote = images.isNotEmpty() && result.medias.none { it.kind != VideoMediaKind.IMAGE }
     // 结果页按「图片 / 视频 / 音乐 / 文案」四组展示，空组不显示；动图仍归图片
     val videos = remember(result) {
         result.medias.filter { it.kind == VideoMediaKind.VIDEO && it.url.isNotBlank() }
@@ -320,81 +317,6 @@ private fun ImageSelectionTopBar(
         }
         TextButton(onClick = onToggleSelectAll) {
             Text(if (allSelected) stringResource(R.string.sh_deselect_all) else stringResource(R.string.sh_select_all))
-        }
-    }
-}
-
-/**
- * 图片笔记内容：作品信息 + （多页时）分页条 + 两列缩略图网格。
- *
- * 分页条固定在网格上方而不是塞进网格首项：翻页控件必须**始终够得着**，
- * 不然第二页以后要滚回顶部才能翻回去。
- */
-@Composable
-private fun ImageNoteContent(
-    result: VideoParseResult,
-    images: List<VideoMedia>,
-    infiniteScroll: Boolean,
-    selectionMode: Boolean,
-    selectedUrls: Set<String>,
-    onOpenImage: (VideoMedia) -> Unit,
-    onToggleSelect: (VideoMedia) -> Unit,
-    onEnterSelection: (VideoMedia) -> Unit,
-    onDownloadImage: (VideoMedia) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val pageSize = if (infiniteScroll) images.size.coerceAtLeast(1) else IMAGE_PAGE_SIZE
-    val pageCount = (images.size + pageSize - 1) / pageSize
-    // 以 images 为 key：换了笔记（新解析结果）就回到第一页，不留在上一个笔记的页码上。
-    // ★ 用 rememberSaveable：从全屏看图返回时本页会随预览页一起离开组合，普通 remember 会把页码丢掉
-    var page by rememberSaveable(images, infiniteScroll) { mutableStateOf(0) }
-    val pageImages = remember(page, images, infiniteScroll) {
-        if (infiniteScroll) images else images.drop(page * pageSize).take(pageSize)
-    }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        VideoMetaBlock(
-            result = result,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
-        )
-        if (pageCount > 1) {
-            ImagePagerBar(
-                page = page,
-                pageCount = pageCount,
-                total = images.size,
-                onPageChange = { page = it }
-            )
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            // 多选时底部留出悬浮操作栏的高度，否则最后一行会被压在工具栏下面
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 4.dp,
-                bottom = if (selectionMode) 96.dp else 12.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(count = pageImages.size, key = { pageImages[it].url }) { i ->
-                val media = pageImages[i]
-                ImageGridCell(
-                    media = media,
-                    // 角标用**全局序号**（不是页内序号），否则第二页又从 1/9 开始数
-                    index = page * pageSize + i,
-                    total = images.size,
-                    selectionMode = selectionMode,
-                    selected = media.url in selectedUrls,
-                    // 多选态下点格子是「选中/取消」，平时是「打开大图」
-                    onClick = { if (selectionMode) onToggleSelect(media) else onOpenImage(media) },
-                    onLongClick = { onEnterSelection(media) },
-                    onDownload = { onDownloadImage(media) }
-                )
-            }
         }
     }
 }
@@ -615,113 +537,6 @@ private fun VideoMetaBlock(result: VideoParseResult, modifier: Modifier = Modifi
     }
 }
 
-/** 结果里的第一条视频（内联播放器只放一条；多条视频时其余仍在下面的列表里，各自可预览） */
-private fun firstVideoOf(result: VideoParseResult): VideoMedia? =
-    result.medias.firstOrNull { it.kind == VideoMediaKind.VIDEO && it.url.isNotBlank() }
-
-/**
- * 内联视频播放器：结果页里直接放一个播放器，**默认停住不播**（`active = false`）。
- *
- * ★ 高度按 16:9 固定：结果页在滚动容器里，播放器必须有确定高度；实际画面按内容等比缩放（留黑边），
- *   不猜视频的真实比例。
- * ★ 不给全屏按钮（`allowFullscreen = false`）：全屏要宿主页面配合，内联场景没有对应 UI；
- *   要看全屏走上面那条媒体行的「预览」进全屏预览页。
- */
-@Composable
-private fun InlineVideoPlayer(media: PreviewMedia, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(MaterialTheme.shapes.large),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        MediaPlayerPane(
-            media = media,
-            active = false,
-            onFullscreenChanged = {},
-            allowFullscreen = false,
-            modifier = Modifier.fillMaxSize()
-        )
-    }
-}
-
-/** 单条媒体行：序号 + 类型 + 清晰度 + 大小，右侧「预览」图标 +（视频）「仅下载音频」 + 「下载」 */
-@Composable
-private fun VideoMediaRow(
-    index: Int,
-    count: Int,
-    media: VideoMedia,
-    onDownload: () -> Unit,
-    onDownloadAudio: () -> Unit,
-    onPreview: () -> Unit
-) {
-    val subtitle = buildList {
-        if (media.quality.isNotBlank()) add(media.quality)
-        // size <= 0 表示未知：不显示大小，而不是显示 "0 B"
-        if (media.size > 0) add(formatSize(media.size))
-    }.joinToString("  ·  ")
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = listGroupShape(index, count),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
-    ) {
-        ListItem(
-            headlineContent = {
-                Text(
-                    text = "${index + 1}. ${videoMediaKindLabel(media.kind)}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            supportingContent = {
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            },
-            trailingContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 预览：图片/视频/音频都能直接在线看，不必先下载
-                    IconButton(onClick = onPreview, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = Icons.Outlined.Visibility,
-                            contentDescription = stringResource(R.string.sh_preview),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    // 仅下载音频：只有视频才有音轨（图片没有，音频本身就是音频）
-                    if (media.kind == VideoMediaKind.VIDEO) {
-                        IconButton(onClick = onDownloadAudio, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = Icons.Outlined.MusicNote,
-                                contentDescription = stringResource(R.string.sh_download_audio_only),
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    TextButton(onClick = onDownload) {
-                        Text(stringResource(R.string.sh_download))
-                    }
-                }
-            },
-            // 底色由外层 Card 决定，这里必须透明
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
-    }
-}
-
 /** 媒体类型中文标签 */
 private fun videoMediaKindLabel(kind: VideoMediaKind): String = when (kind) {
     VideoMediaKind.VIDEO -> AppStrings.get(R.string.sh_media_video)
@@ -820,7 +635,7 @@ private fun GroupedMediaContent(
     modifier: Modifier = Modifier
 ) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 104.dp),
+        columns = GridCells.Adaptive(minSize = 140.dp),
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

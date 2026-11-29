@@ -449,5 +449,4 @@ object WechatMpParser : VideoParser {
     }
 
     private val VIDEO_TAG = Regex("""<video[^>]+src="([^"]+)"""")
-    private val MPVIDEO = Regex("""(https?://mpvideo\.qpic\.cn/[^"'\\\s]+)""")
 }
