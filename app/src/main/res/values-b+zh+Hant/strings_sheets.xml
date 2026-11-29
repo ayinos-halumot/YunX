@@ -139,4 +139,6 @@
     <string name="rs_resolver_ok">解析成功：%1$d 個媒體</string>
     <string name="rs_resolver_failed">解析失敗：%2$s</string>
     <string name="dl_back_to_latest">回到最新</string>
+
+    <string name="settings_resolver_entry_desc">接入第三方解析介面，用於視頻號等看不到影片的連結</string>
 </resources>

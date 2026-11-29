@@ -139,4 +139,6 @@
     <string name="rs_resolver_ok">Resolved: %1$d media</string>
     <string name="rs_resolver_failed">Failed: %2$s</string>
     <string name="dl_back_to_latest">Back to latest</string>
+
+    <string name="settings_resolver_entry_desc">Add third-party resolver services for links without a visible video</string>
 </resources>

@@ -109,8 +109,8 @@ object ResolverRegistry {
  */
 object ResolverHub {
 
-    private val MP4 = Regex("""https?://[^"'s<>\]+?.mp4[^"'s<>\]*""", RegexOption.IGNORE_CASE)
-    private val IMAGE = Regex("""https?://[^"'s<>\]+?.(?:jpg|jpeg|png|webp)[^"'s<>\]*""", RegexOption.IGNORE_CASE)
+    private val MP4 = Regex("""https?://[^"' ]+?[.]mp4[^"' ]*""", RegexOption.IGNORE_CASE)
+    private val IMAGE = Regex("""https?://[^"' ]+?[.](?:jpg|jpeg|png|webp)[^"' ]*""", RegexOption.IGNORE_CASE)
 
     suspend fun resolve(rawUrl: String): VideoParseResult? {
         val list = ResolverRegistry.endpoints().filter { it.enabled && it.template.isNotBlank() }
