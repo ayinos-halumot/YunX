@@ -425,6 +425,29 @@ object WechatMpParser : VideoParser {
             .take(6000)
     }
 
+    /** mpvideo 直链：允许含 JS 转义段，最多 600 字符 */
+    private val MPVIDEO_PLUS = Regex("""(https?://mpvideo[.]qpic[.]cn/[^"']{1,600})""")
+    /** mpvideo 资源名：同一视频的不同清晰度共用它 */
+    private val RESOURCE_OF = Regex("""mpvideo[.]qpic[.]cn/([0-9a-z]+)[.]""")
+
+    /** 同一视频的多条清晰度里取体积最大的：用 Range 请求读 Content-Range/Content-Length */
+    private suspend fun pickLargestVideo(urls: List<String>): String? {
+        if (urls.size <= 1) return urls.firstOrNull()
+        var best: String? = null
+        var bestSize = -1L
+        for (u in urls) {
+            val size = runCatching {
+                val r = VideoHttp.request(u, headers = mpMediaHeaders + mapOf("Range" to "bytes=0-0"))
+                val range = r.headers["Content-Range"] ?: r.headers["content-range"]
+                range?.substringAfter("/", "")?.trim()?.toLongOrNull()
+                    ?: (r.headers["Content-Length"] ?: r.headers["content-length"])?.toLongOrNull()
+                    ?: -1L
+            }.getOrDefault(-1L)
+            if (size > bestSize) { bestSize = size; best = u }
+        }
+        return best ?: urls.firstOrNull()
+    }
+
     private val VIDEO_TAG = Regex("""<video[^>]+src="([^"]+)"""")
     private val MPVIDEO = Regex("""(https?://mpvideo\.qpic\.cn/[^"'\\\s]+)""")
 }
