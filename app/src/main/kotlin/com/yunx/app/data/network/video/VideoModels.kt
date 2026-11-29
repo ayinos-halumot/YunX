@@ -63,7 +63,12 @@ data class VideoMedia(
      * 媒体类型保持 [VideoMediaKind.IMAGE]，所以结果页的网格/多选/批量下载都不受影响；
      * 空 = 普通静图。
      */
-    val motionUrl: String = ""
+    val motionUrl: String = "",
+    /**
+     * 缩略图/封面地址（可选）：结果页的网格用它画封面；
+     * 空 = 没有封面，界面按媒体类型显示占位图标（视频/音乐）。
+     */
+    val thumbnail: String = ""
 )
 
 /**

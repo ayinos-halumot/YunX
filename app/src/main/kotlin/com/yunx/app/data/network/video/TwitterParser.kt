@@ -118,7 +118,8 @@ object TwitterParser : VideoParser {
                     kind = VideoMediaKind.IMAGE,
                     fileName = "x_${index}.jpg",
                     headers = mediaHeaders,
-                    quality = AppStrings.get(R.string.em_quality_original)
+                    quality = AppStrings.get(R.string.em_quality_original),
+                    thumbnail = original
                 )
             }
         }
@@ -142,6 +143,7 @@ object TwitterParser : VideoParser {
                     kind = VideoMediaKind.VIDEO,
                     fileName = "x_video_${videoIndex}.mp4",
                     headers = mediaHeaders,
+                    thumbnail = if (still.isNotBlank()) originalPhoto(still) else "",
                     quality = if (type == "animated_gif") {
                         AppStrings.get(R.string.em_quality_motion)
                     } else {
@@ -200,7 +202,8 @@ object TwitterParser : VideoParser {
                             kind = VideoMediaKind.IMAGE,
                             fileName = "x_${imageIndex}.jpg",
                             headers = mediaHeaders,
-                            quality = AppStrings.get(R.string.em_quality_original)
+                            quality = AppStrings.get(R.string.em_quality_original),
+                            thumbnail = url
                         )
                     }
                     "video", "gif" -> {
@@ -214,6 +217,7 @@ object TwitterParser : VideoParser {
                             kind = VideoMediaKind.VIDEO,
                             fileName = "x_video_${videoIndex}.mp4",
                             headers = mediaHeaders,
+                            thumbnail = item.optString("thumbnail_url").ifBlank { item.optString("poster") },
                             quality = if (item.optString("type") == "gif") {
                                 AppStrings.get(R.string.em_quality_motion)
                             } else {

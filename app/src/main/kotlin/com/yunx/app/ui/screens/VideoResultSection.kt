@@ -30,6 +30,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,6 +147,14 @@ fun VideoResultSection(
     }
     // 全是图片 = 图片笔记，走网格；只要含视频/音频就仍按行展示（清晰度/大小得用文字说明）
     val isImageNote = images.isNotEmpty() && result.medias.none { it.kind != VideoMediaKind.IMAGE }
+    // 结果页按「图片 / 视频 / 音乐 / 文案」四组展示，空组不显示；动图仍归图片
+    val videos = remember(result) {
+        result.medias.filter { it.kind == VideoMediaKind.VIDEO && it.url.isNotBlank() }
+    }
+    val audios = remember(result) {
+        result.medias.filter { it.kind == VideoMediaKind.AUDIO && it.url.isNotBlank() }
+    }
+    val allSelectable = remember(result) { result.medias.filter { it.url.isNotBlank() } }
 
     // 图集展示方式：主题与外观里的开关（默认连续滚动）。直接读本地设置，从设置页返回后重新组合即生效。
     val appContext = LocalContext.current
@@ -170,13 +184,13 @@ fun VideoResultSection(
                 if (selectionMode) {
                     ImageSelectionTopBar(
                         selectedCount = selectedUrls.size,
-                        allSelected = selectedUrls.size == images.size,
+                        allSelected = selectedUrls.size == allSelectable.size,
                         onExit = exitSelection,
                         onToggleSelectAll = {
-                            selectedUrls = if (selectedUrls.size == images.size) {
+                            selectedUrls = if (selectedUrls.size == allSelectable.size) {
                                 emptySet()
                             } else {
-                                images.map { it.url }.toSet()
+                                allSelectable.map { it.url }.toSet()
                             }
                         }
                     )
@@ -184,64 +198,28 @@ fun VideoResultSection(
                     VideoResultTopBar(result = result, onBack = onBack)
                 }
 
-                if (isImageNote) {
-                    ImageNoteContent(
-                        result = result,
-                        images = images,
-                        infiniteScroll = infiniteScroll,
-                        selectionMode = selectionMode,
-                        selectedUrls = selectedUrls,
-                        onOpenImage = { clicked -> openMediaPreview(result, images, clicked, onDownloadMedia) },
-                        onToggleSelect = { media ->
-                            selectedUrls = if (media.url in selectedUrls) {
-                                selectedUrls - media.url
-                            } else {
-                                selectedUrls + media.url
-                            }
-                        },
-                        onEnterSelection = { media ->
-                            selectionMode = true
-                            selectedUrls = selectedUrls + media.url
-                        },
-                        onDownloadImage = onDownloadMedia,
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-                        // 与网盘页一致：媒体各行首尾相接成一组，间距用统一发丝缝
-                        verticalArrangement = Arrangement.spacedBy(ListGroupGap)
-                    ) {
-                        item { VideoMetaBlock(result) }
-
-                        // 视频结果：**直接把第一条视频内联出来** —— 和图片笔记直接铺图同一个道理，
-                        // 不必先点小眼睛才知道里面是什么。默认 `active = false`（不自动播放）：
-                        // 一进页面就出声很唐突，用户点播放按钮才播。
-                        firstVideoOf(result)?.let { video ->
-                            item(key = "inline_video") {
-                                InlineVideoPlayer(
-                                    media = video.toPreviewMedia(result.title),
-                                    modifier = Modifier.padding(bottom = 4.dp)
-                                )
-                            }
+                GroupedMediaContent(
+                    result = result,
+                    images = images,
+                    videos = videos,
+                    audios = audios,
+                    selectionMode = selectionMode,
+                    selectedUrls = selectedUrls,
+                    onPreview = { media -> openMediaPreview(result, allSelectable, media, onDownloadMedia) },
+                    onToggleSelect = { media ->
+                        selectedUrls = if (media.url in selectedUrls) {
+                            selectedUrls - media.url
+                        } else {
+                            selectedUrls + media.url
                         }
-
-                        itemsIndexed(result.medias) { index, media ->
-                            VideoMediaRow(
-                                index = index,
-                                count = result.medias.size,
-                                media = media,
-                                onDownload = { onDownloadMedia(media) },
-                                onDownloadAudio = { onDownloadAudio(media) },
-                                // 预览：入口直接交给全局预览页（与当前页面无关的一次性动作，不用层层传回调）
-                                onPreview = { openMediaPreview(result, listOf(media), media, onDownloadMedia) }
-                            )
-                        }
-                    }
-                }
+                    },
+                    onEnterSelection = { media ->
+                        selectionMode = true
+                        selectedUrls = selectedUrls + media.url
+                    },
+                    onDownloadMedia = onDownloadMedia,
+                    modifier = Modifier.weight(1f)
+                )
 
                 // 多选时不显示「全部下载」：底部让位给 MultiSelectBar 的「下载所选」
                 if (!selectionMode) {
@@ -259,7 +237,7 @@ fun VideoResultSection(
                             tint = MaterialTheme.colorScheme.primary
                         ) {
                             // 走批量入口：多张会在下载页收纳成一个可折叠的文件夹组（见 downloadVideoMedias）
-                            onDownloadSelected(images.filter { it.url in selectedUrls })
+                            onDownloadSelected(allSelectable.filter { it.url in selectedUrls })
                             exitSelection()
                         }
                     )
@@ -819,4 +797,239 @@ private fun VideoMedia.toPreviewMedia(workTitle: String): PreviewMedia {
         audioUrl = audioUrl,
         audioHeaders = audioHeaders
     )
+}
+
+
+/**
+ * 结果页四组：图片 / 视频 / 音乐 / 文案。**空组整组隐藏**；
+ * 三组媒体共用一套多选（长按进多选、多选态点击切换选中；非多选点击进预览）。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupedMediaContent(
+    result: VideoParseResult,
+    images: List<VideoMedia>,
+    videos: List<VideoMedia>,
+    audios: List<VideoMedia>,
+    selectionMode: Boolean,
+    selectedUrls: Set<String>,
+    onPreview: (VideoMedia) -> Unit,
+    onToggleSelect: (VideoMedia) -> Unit,
+    onEnterSelection: (VideoMedia) -> Unit,
+    onDownloadMedia: (VideoMedia) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 104.dp),
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) { VideoMetaBlock(result) }
+
+        if (images.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_images") {
+                MediaSectionHeader(stringResource(R.string.sh_section_images), images.size)
+            }
+            itemsIndexed(images, key = { _, m -> m.url }) { i, media ->
+                MediaTile(
+                    media = media,
+                    badge = "${i + 1}/${images.size}",
+                    selectionMode = selectionMode,
+                    selected = media.url in selectedUrls,
+                    onClick = { if (selectionMode) onToggleSelect(media) else onPreview(media) },
+                    onLongClick = { if (!selectionMode) onEnterSelection(media) },
+                    onDownload = { onDownloadMedia(media) }
+                )
+            }
+        }
+
+        if (videos.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_videos") {
+                MediaSectionHeader(stringResource(R.string.sh_section_videos), videos.size)
+            }
+            itemsIndexed(videos, key = { _, m -> m.url }) { i, media ->
+                MediaTile(
+                    media = media,
+                    badge = media.quality.ifBlank { "${i + 1}/${videos.size}" },
+                    selectionMode = selectionMode,
+                    selected = media.url in selectedUrls,
+                    onClick = { if (selectionMode) onToggleSelect(media) else onPreview(media) },
+                    onLongClick = { if (!selectionMode) onEnterSelection(media) },
+                    onDownload = { onDownloadMedia(media) }
+                )
+            }
+        }
+
+        if (audios.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_audios") {
+                MediaSectionHeader(stringResource(R.string.sh_section_audios), audios.size)
+            }
+            itemsIndexed(audios, key = { _, m -> m.url }) { i, media ->
+                MediaTile(
+                    media = media,
+                    badge = media.quality.ifBlank { "${i + 1}/${audios.size}" },
+                    selectionMode = selectionMode,
+                    selected = media.url in selectedUrls,
+                    onClick = { if (selectionMode) onToggleSelect(media) else onPreview(media) },
+                    onLongClick = { if (!selectionMode) onEnterSelection(media) },
+                    onDownload = { onDownloadMedia(media) }
+                )
+            }
+        }
+
+        if (result.text.isNotBlank()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_text") {
+                MediaSectionHeader(stringResource(R.string.sh_section_text), 1)
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "text_body") {
+                MediaTextSection(result.text)
+            }
+        }
+    }
+}
+
+/** 分组标题：图片(2) */
+@Composable
+private fun MediaSectionHeader(title: String, count: Int) {
+    Text(
+        text = "$title ($count)",
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp, start = 2.dp, bottom = 2.dp)
+    )
+}
+
+/**
+ * 媒体格子：图片直接用自身当缩略图，视频/音乐用解析器给的封面，
+ * 没封面显示类型占位图标（不再退化成纯文字行）。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MediaTile(
+    media: VideoMedia,
+    badge: String,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onDownload: () -> Unit
+) {
+    val context = LocalContext.current
+    val thumbUrl = media.thumbnail.ifBlank {
+        if (media.kind == VideoMediaKind.IMAGE) media.url else ""
+    }
+    val request = remember(context, thumbUrl, media.headers) {
+        ImageRequest.Builder(context)
+            .data(thumbUrl)
+            .httpHeaders(previewNetworkHeaders(media.headers))
+            .build()
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Box {
+            if (thumbUrl.isNotBlank()) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (media.kind == VideoMediaKind.VIDEO) Icons.Filled.PlayArrow else Icons.Outlined.MusicNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(34.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (media.kind == VideoMediaKind.VIDEO) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(34.dp),
+                    tint = androidx.compose.ui.graphics.Color.White
+                )
+            }
+
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                )
+            }
+
+            if (badge.isNotBlank()) {
+                CellBadge(text = badge, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
+
+            if (selectionMode) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = null,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                )
+            } else {
+                IconButton(
+                    onClick = onDownload,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .size(32.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                ) {
+                    Icon(
+                        Icons.Outlined.Download,
+                        contentDescription = stringResource(R.string.sh_download),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 文案区：默认折叠 6 行，可展开/收起，可一键复制全文 */
+@Composable
+private fun MediaTextSection(text: String) {
+    var expanded by remember(text) { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (expanded) Int.MAX_VALUE else 6,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(stringResource(if (expanded) R.string.sh_collapse else R.string.sh_expand))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { clipboard.setText(AnnotatedString(text)) }) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.sh_copy_caption))
+                }
+            }
+        }
+    }
 }

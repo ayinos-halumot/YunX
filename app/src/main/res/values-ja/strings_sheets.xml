@@ -115,4 +115,9 @@
     <string name="sh_download_start_hint">ダウンロード開始後、「ダウンロード」ページで保存の進捗を確認できます</string>
     <string name="sh_start_download">ダウンロード開始</string>
     <string name="sh_close">閉じる</string>
+
+    <string name="sh_section_images">画像</string>
+    <string name="sh_section_videos">動画</string>
+    <string name="sh_section_audios">音楽</string>
+    <string name="sh_section_text">テキスト</string>
 </resources>

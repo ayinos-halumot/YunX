@@ -2752,6 +2752,11 @@ private const val PREEMPT_ENDGAME_MIN_AGE_MS = 3_000L
 4. **同链接内容折叠**：`buildDownloadEntries` 在文件夹组之外，把**没建文件夹**的任务按
    `平台 + 去掉末尾 (_video)?_数字 的标题` 归组，组内 ≥2 条即折叠（组名用该标题）。
 
+**2026-11-29 结果页四组 + 公众号视频兜底（1.5.4-dev5）**：
+① 结果页改为「图片 / 视频 / 音乐 / 文案」四组网格（空组隐藏），媒体格子支持封面缩略图（`VideoMedia.thumbnail`，缺省显示类型占位图标），动图仍归图片；
+② 多选覆盖全部媒体：长按进多选、多选态点击切换、底部「下载所选」按选中项下载；
+③ 文案区展示正文（折叠 6 行）并可复制全文；
+④ 公众号视频号（`data-mpvid` 的 wxv_ iframe）在 HTML 无直链时，用 `HeadlessWebView` 加载整页、读页面自建 `<video>` 的 `currentSrc`+`poster`（实测 mp4 匿��可下）；超时/失败则回退原提示。
 **2026-11-27 用户调整（1.5.4-dev3）**：按用户要求回退「多链接下载 / 解析队列」——解析页恢复单链接解析；
 VideoBatchSection.kt、ParseQueueSection.kt、QueueItemSelection.kt 及 VideoBatch*/ParseQueueItem/队列函数全部移除，
 GitHub 上历史分支保留不动。同时回退下载页三 Tab（恢复「单文件 + 文件夹组」一栏到底），

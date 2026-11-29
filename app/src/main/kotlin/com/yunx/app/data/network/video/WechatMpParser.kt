@@ -21,6 +21,7 @@ package com.yunx.app.data.network.video
 import com.yunx.app.R
 import com.yunx.app.data.download.DownloadPathPolicy
 import com.yunx.app.util.AppStrings
+import org.json.JSONArray
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,7 +112,8 @@ object WechatMpParser : VideoParser {
                 } else {
                     AppStrings.get(R.string.em_quality_original)
                 },
-                motionUrl = motion
+                motionUrl = motion,
+                thumbnail = url
             )
         }
 
@@ -132,6 +134,18 @@ object WechatMpParser : VideoParser {
             )
         }
 
+        // ③ 视频号（wxv_）：文章里只有一个播放器 iframe，没有任何 mp4 直链。
+        //    实测（2026-11-29）用无头 WebView 加载整页后，页面自己的播放器 JS 会创建 <video>，
+        //    currentSrc 就是 mpvideo.qpic.cn 的 mp4（带 auth_key，匿名可下）。
+        if (videoUrls.isEmpty() && html.contains("data-mpvid=\"")) {
+            val webVideos = runCatching { extractVideosViaHeadless(link.url) }.getOrDefault(emptyList())
+            for (media in webVideos) {
+                if (medias.any { it.url == media.url }) continue
+                videoIndex += 1
+                medias += media.copy(fileName = "${base}_video_$videoIndex.mp4")
+            }
+        }
+
         if (medias.isEmpty()) {
             // 用 UNSUPPORTED 而不是 NOT_FOUND：后者的文案固定是「内容不存在、已删除或不可见」，
             // 而这里更常见的情况是「文章还在，但确实没有图片/视频」，不能误导用户以为文章被删了。
@@ -147,7 +161,7 @@ object WechatMpParser : VideoParser {
             author = author,
             avatar = "",
             cover = cover,
-            text = "",
+            text = extractArticleText(html),
             timestampSeconds = timestamp,
             url = link.url,
             medias = medias
@@ -344,6 +358,63 @@ object WechatMpParser : VideoParser {
     /** 封面：方图 1:1 */
     private val COVER_1_1 = Regex("""cdn_url_1_1:\s*'(https?://[^']+)'""")
     private val ANY_MMBIZ = Regex("""https?://mmbiz\.qpic\.cn/[^"'\\\s)]+""")
+    /**
+     * 用无头 WebView 打开文章，等页面自己创建 \`<video>\` 后读 currentSrc / poster。
+     * 只在文章出现 \`data-mpvid\`（视频号 iframe）且 HTML 里没有直链时才调用。
+     */
+    private suspend fun extractVideosViaHeadless(pageUrl: String): List<VideoMedia> {
+        val ready = "document.querySelectorAll('video').length > 0"
+        val extract = """
+            (function(){
+              try { window.scrollTo(0, document.body.scrollHeight); } catch (e) {}
+              var out = [];
+              var vs = document.querySelectorAll('video');
+              for (var i = 0; i < vs.length; i++) {
+                var v = vs[i];
+                var src = v.currentSrc || v.src || '';
+                if (!src) continue;
+                out.push({ src: src, poster: v.poster || '' });
+              }
+              return JSON.stringify(out);
+            })()
+        """.trimIndent()
+        val json = HeadlessWebView.loadAndExtract(pageUrl, UA, ready, extract, timeoutMs = 18_000L)
+            ?: return emptyList()
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        val headers = mapOf("User-Agent" to UA, "Referer" to pageUrl)
+        val list = ArrayList<VideoMedia>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val src = o.optString("src")
+            if (!src.startsWith("http")) continue
+            list += VideoMedia(
+                url = src,
+                kind = VideoMediaKind.VIDEO,
+                headers = headers,
+                thumbnail = o.optString("poster")
+            )
+        }
+        return list
+    }
+
+    /** 正文纯文本（结果页「文案」区展示用）：截 js_content 段并去标签 */
+    internal fun extractArticleText(html: String): String {
+        val start = html.indexOf("id=\"js_content\"")
+        if (start < 0) return ""
+        val seg = html.substring(start, minOf(html.length, start + 200_000))
+        val body = seg.substringAfter('>', seg)
+        return body
+            .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), "")
+            .replace(Regex("(?s)<[^>]+>"), "\n")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+            .take(6000)
+    }
+
     private val VIDEO_TAG = Regex("""<video[^>]+src="([^"]+)"""")
     private val MPVIDEO = Regex("""(https?://mpvideo\.qpic\.cn/[^"'\\\s]+)""")
 }

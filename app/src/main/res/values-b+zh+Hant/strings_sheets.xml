@@ -115,4 +115,9 @@
     <string name="sh_download_start_hint">開始下載後，可在「下載」頁檢視儲存進度</string>
     <string name="sh_start_download">開始下載</string>
     <string name="sh_close">關閉</string>
+
+    <string name="sh_section_images">圖片</string>
+    <string name="sh_section_videos">影片</string>
+    <string name="sh_section_audios">音樂</string>
+    <string name="sh_section_text">文案</string>
 </resources>
