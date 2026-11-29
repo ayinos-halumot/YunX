@@ -73,10 +73,7 @@ class YunXApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching {
-            val repo = com.yunx.app.data.prefs.SettingsRepository(this)
-            com.yunx.app.data.network.resolver.ResolverRegistry.load(repo.resolverEndpointsJson)
-        }
+
         Thread.setDefaultUncaughtExceptionHandler(CrashHandler(this))
         runCatching {
             val hits = ArchiveProbe.fast(this).toMutableList()

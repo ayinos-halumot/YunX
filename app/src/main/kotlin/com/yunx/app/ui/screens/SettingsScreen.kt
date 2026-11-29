@@ -130,8 +130,6 @@ import com.yunx.app.data.download.DownloadPlatform
 import com.yunx.app.data.download.DownloadSaver
 import com.yunx.app.data.gopeed.GopeedEngine
 import com.yunx.app.data.network.HttpClients
-import com.yunx.app.data.network.resolver.ResolverEndpoint
-import com.yunx.app.data.network.resolver.ResolverRegistry
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.data.update.UpdateChecker
 import com.yunx.app.ui.SnackbarController
@@ -244,8 +242,6 @@ fun SettingsScreen(
     onDownloadSettingsClick: () -> Unit,
     /** 打开「网络与更新」页（预发布 / GitHub 镜像 / 网络代理） */
     onNetworkUpdateClick: () -> Unit,
-    /** 打开「解析服务」页（第三方解析接口列表） */
-    onResolverClick: () -> Unit,
     backupManager: AuthBackupManager,
     /** 手动检查更新（弹窗与下载逻辑都由 MainScreen 统一持有，设置页不再自己实现一份） */
     onCheckUpdate: () -> Unit,
@@ -484,15 +480,6 @@ fun SettingsScreen(
             description = stringResource(R.string.settings_download_settings_desc),
             modifier = downloadSettingsRowModifier,
             onClick = onDownloadSettingsClick
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        SettingsItem(
-            icon = Icons.Outlined.Extension,
-            title = stringResource(R.string.settings_resolver_section),
-            description = stringResource(R.string.settings_resolver_entry_desc),
-            onClick = onResolverClick
         )
 
         Spacer(modifier = Modifier.height(24.dp))

@@ -2752,6 +2752,11 @@ private const val PREEMPT_ENDGAME_MIN_AGE_MS = 3_000L
 4. **同链接内容折叠**：`buildDownloadEntries` 在文件夹组之外，把**没建文件夹**的任务按
    `平台 + 去掉末尾 (_video)?_数字 的标题` 归组，组内 ≥2 条即折叠（组名用该标题）。
 
+**2026-11-29 撤销解析服务 + 修公众号视频（1.5.4-dev9）**：
+① 彻底移除「外部解析服务」（ResolverHub/ResolverRegistry/设置页二级页/MainScreen 路由/设置持久化），sph 恢复为明确「不支持」提示；
+② 修正 dev7 里未真正落地的公众号视频修复：mpvideo 直链先 `decodeWechatUrl` 解 `\x26` 再匹配（旧正则会在反斜杠处截断丢掉 auth_key → 403），
+   同一视频多清晰度按资源名归并并用 Range 取体积最大的一条，封面写入 thumbnail；无可用直链时才走无头 WebView。
+
 **2026-11-29 去重文案组（1.5.4-dev6）**：VideoMetaBlock 本来就展示帖子文案（可展开/复制），
 dev5 额外加的「文案」组属于重复，已移除；结果页现在只有 图片 / 视频 / 音乐 三组（空组隐藏）。
 

@@ -173,7 +173,6 @@ import com.yunx.app.ui.screens.DownloadScreen
 import com.yunx.app.ui.screens.DriveScreen
 import com.yunx.app.ui.screens.DownloadEngineScreen
 import com.yunx.app.ui.screens.DownloadSettingsScreen
-import com.yunx.app.ui.screens.ResolverServicesScreen
 import com.yunx.app.ui.screens.LanguageScreen
 import com.yunx.app.ui.screens.LinkOpenScreen
 import com.yunx.app.ui.screens.MultiAccountDownloadScreen
@@ -252,9 +251,6 @@ internal const val OVERLAY_KEY_LANGUAGE = "overlay-language"
 /** 下载设置页：从设置页「下载设置」那一行进入，整行长成整页 */
 internal const val OVERLAY_KEY_DOWNLOAD_SETTINGS = "overlay-download-settings"
 
-/** 解析服务页：设置页「解析服务」那一行进入 */
-internal const val OVERLAY_KEY_RESOLVER = "overlay-resolver"
-
 /** 网络与更新页：从设置页「网络与更新」那一行进入，整行长成整页 */
 internal const val OVERLAY_KEY_NETWORK_UPDATE = "overlay-network-update"
 
@@ -325,7 +321,6 @@ fun MainScreen(
     var showMultiAccountDownload by rememberSaveable { mutableStateOf(false) }
     var showLanguage by rememberSaveable { mutableStateOf(false) }
     var showDownloadSettings by rememberSaveable { mutableStateOf(false) }
-    var showResolver by rememberSaveable { mutableStateOf(false) }
     var showNetworkUpdate by rememberSaveable { mutableStateOf(false) }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
     var showGopeed by rememberSaveable { mutableStateOf(false) }
@@ -1084,7 +1079,6 @@ fun MainScreen(
         showMultiAccountDownload -> OVERLAY_KEY_MULTI_ACCOUNT
         showLanguage -> OVERLAY_KEY_LANGUAGE
         showDownloadSettings -> OVERLAY_KEY_DOWNLOAD_SETTINGS
-        showResolver -> OVERLAY_KEY_RESOLVER
         showNetworkUpdate -> OVERLAY_KEY_NETWORK_UPDATE
         showBookmarks -> OVERLAY_KEY_BOOKMARKS
         showGopeed -> OVERLAY_KEY_GOPEED
@@ -1461,7 +1455,6 @@ fun MainScreen(
                                     onLinkOpenClick = { showLinkOpen = true },
                                     onLanguageClick = { showLanguage = true },
                                     onDownloadSettingsClick = { showDownloadSettings = true },
-                                    onResolverClick = { showResolver = true },
                                     onNetworkUpdateClick = { showNetworkUpdate = true },
                                     backupManager = backupManager,
                                     // 手动检查更新与开发调试预览都复用 MainScreen 的更新弹窗状态
@@ -1578,7 +1571,6 @@ fun MainScreen(
                                 onBack = { showMultiAccountDownload = false }
                             )
                             OVERLAY_KEY_LANGUAGE -> LanguageScreen(onBack = { showLanguage = false })
-                            OVERLAY_KEY_RESOLVER -> ResolverServicesScreen(onBack = { showResolver = false })
                             OVERLAY_KEY_DOWNLOAD_SETTINGS -> DownloadSettingsScreen(
                                 onBack = { showDownloadSettings = false },
                                 // 「多账号下载」入口透传给下载设置页

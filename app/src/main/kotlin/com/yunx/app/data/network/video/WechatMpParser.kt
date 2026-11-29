@@ -60,12 +60,10 @@ object WechatMpParser : VideoParser {
     override suspend fun parse(link: DetectedVideoLink, cookie: String): VideoParseResult = when (link.kind) {
         "article" -> parseArticle(link)
         "direct" -> parseDirect(link)
-        // 视频号（sph）：官方页面是空壳 SPA、需要鉴权，只能交给用户在设置里配置的外部解析服务
-        else -> com.yunx.app.data.network.resolver.ResolverHub.resolve(link.url)
-            ?: throw VideoParseException(
-                VideoParseErrorKind.UNSUPPORTED,
-                AppStrings.get(R.string.er_wechat_sph_unsupported)
-            )
+        else -> throw VideoParseException(
+            VideoParseErrorKind.UNSUPPORTED,
+            AppStrings.get(R.string.er_wechat_sph_unsupported)
+        )
     }
 
     // ---------------------------------------------------------------- 公众号文章
@@ -119,41 +117,43 @@ object WechatMpParser : VideoParser {
             )
         }
 
-        // ② 文章内嵌视频（有的排版是 <video src>，有的是 mpvideo 直链）
-        val videoUrls = LinkedHashSet<String>()
-        VIDEO_TAG.findAll(html).forEach { videoUrls += it.groupValues[1] }
-        MPVIDEO.findAll(html).forEach { videoUrls += it.groupValues[1] }
+        // ② 文章内嵌视频（<video src> 或 mpvideo 直链）
+        //    ★ 文章正文是 JS 字符串：& 被写成 \x26。不解码会在反斜杠处截断，只剩 ?dis_k=...，
+        //      丢掉 auth_info/auth_key → 服务端 403（2026-11-29 实测）。
+        val rawVideoUrls = LinkedHashSet<String>()
+        VIDEO_TAG.findAll(html).forEach { rawVideoUrls += it.groupValues[1] }
+        MPVIDEO_PLUS.findAll(html).forEach { rawVideoUrls += it.groupValues[1] }
+        val decodedVideos = rawVideoUrls.map { decodeWechatUrl(it) }.filter { it.startsWith("http") }
+
+        // 同一视频有多个清晰度（.f10002/.f10004/.f10102/.f10104）→ 按资源名归并，取体积最大的那条
+        val byResource = LinkedHashMap<String, MutableList<String>>()
+        decodedVideos.forEach { u ->
+            val key = RESOURCE_OF.find(u)?.groupValues?.getOrNull(1) ?: u
+            byResource.getOrPut(key) { mutableListOf() }.add(u)
+        }
         var videoIndex = 0
-        for (raw in videoUrls) {
-            val url = raw.replace("&amp;", "&")
-            if (!url.startsWith("http")) continue
+        for ((_, urls) in byResource) {
+            val best = pickLargestVideo(urls) ?: urls.firstOrNull() ?: continue
             videoIndex += 1
             medias += VideoMedia(
-                url = url,
+                url = best,
                 kind = VideoMediaKind.VIDEO,
-                fileName = "${base}_video_$videoIndex.mp4",
-                headers = mpMediaHeaders
+                fileName = base + "_video_" + videoIndex + ".mp4",
+                headers = mpMediaHeaders,
+                thumbnail = cover
             )
         }
 
         // ③ 视频号（wxv_）：文章里只有一个播放器 iframe，没有任何 mp4 直链。
         //    实测（2026-11-29）用无头 WebView 加载整页后，页面自己的播放器 JS 会创建 <video>，
         //    currentSrc 就是 mpvideo.qpic.cn 的 mp4（带 auth_key，匿名可下）。
-        if (videoUrls.isEmpty() && html.contains("data-mpvid=\"")) {
+        if (decodedVideos.isEmpty() && html.contains("data-mpvid=\"")) {
             val webVideos = runCatching { extractVideosViaHeadless(link.url) }.getOrDefault(emptyList())
             for (media in webVideos) {
                 if (medias.any { it.url == media.url }) continue
                 videoIndex += 1
                 medias += media.copy(fileName = "${base}_video_$videoIndex.mp4")
             }
-        }
-
-        // 仍无媒体：试一次外部解析服务（有些排版把播放器放在别处）
-        if (medias.none { it.kind == VideoMediaKind.VIDEO }) {
-            runCatching { com.yunx.app.data.network.resolver.ResolverHub.resolve(link.url) }
-                .getOrNull()?.medias?.filter { it.kind == VideoMediaKind.VIDEO }
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { medias.addAll(it) }
         }
 
         if (medias.isEmpty()) {
