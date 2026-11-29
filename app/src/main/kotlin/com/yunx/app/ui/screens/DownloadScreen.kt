@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -190,6 +191,7 @@ fun DownloadScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val tasks by viewModel.tasks.collectAsState()
     val stats by viewModel.stats.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
@@ -265,9 +267,19 @@ fun DownloadScreen(
                 )
                 // 单文件任务与「文件夹组」混排，统一按创建时间倒序（Composable 上下文里算，LazyColumn 的 item 块不是 @Composable）。
                 val entries = remember(tasks) { buildDownloadEntries(tasks) }
+                val listState = rememberLazyListState()
+                // 新任务插在列表最上方：如果用户本来就在顶部附近，自动跟到最新一条；否则保持不动并显示「回到最新」
+                val newestKey = entries.firstOrNull()?.key
+                LaunchedEffect(newestKey) {
+                    if (newestKey != null && listState.firstVisibleItemIndex <= 1) {
+                        listState.animateScrollToItem(0)
+                    }
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxSize()
                         .fillMaxWidth()
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
@@ -302,6 +314,15 @@ fun DownloadScreen(
                                 onOpenDebug = { debugTaskId = it }
                             )
                         }
+                    }
+                }
+                    if (listState.firstVisibleItemIndex > 2) {
+                        TextButton(
+                            onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 88.dp)
+                        ) { Text(stringResource(R.string.dl_back_to_latest)) }
                     }
                 }
             }

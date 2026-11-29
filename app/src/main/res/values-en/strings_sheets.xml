@@ -120,4 +120,23 @@
     <string name="sh_section_videos">Videos</string>
     <string name="sh_section_audios">Audio</string>
     <string name="sh_section_text">Text</string>
+
+    <string name="settings_resolver_section">Resolver services</string>
+    <string name="settings_resolver_desc">For links with no visible video (e.g. Channels sph), these third-party resolvers are tried in order.</string>
+    <string name="settings_resolver_add">Add resolver</string>
+    <string name="settings_resolver_add_desc">Template URL using {url} or {id}</string>
+    <string name="settings_resolver_reset">Reset to defaults</string>
+    <string name="settings_resolver_reset_desc">Restore built-in presets (custom entries are overwritten)</string>
+    <string name="settings_resolver_edit">Edit resolver</string>
+    <string name="settings_resolver_name">Name</string>
+    <string name="settings_resolver_template">Template URL</string>
+    <string name="settings_resolver_key">API key (optional)</string>
+    <string name="settings_resolver_save">Save</string>
+    <string name="settings_resolver_delete">Delete</string>
+    <string name="rs_resolver_bad_template">Invalid template (needs {url} or {id})</string>
+    <string name="rs_resolver_http_error">Service returned HTTP %1$d</string>
+    <string name="rs_resolver_no_media">No media found by service</string>
+    <string name="rs_resolver_ok">Resolved: %1$d media</string>
+    <string name="rs_resolver_failed">Failed: %2$s</string>
+    <string name="dl_back_to_latest">Back to latest</string>
 </resources>

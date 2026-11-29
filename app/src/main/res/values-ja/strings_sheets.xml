@@ -120,4 +120,23 @@
     <string name="sh_section_videos">動画</string>
     <string name="sh_section_audios">音楽</string>
     <string name="sh_section_text">テキスト</string>
+
+    <string name="settings_resolver_section">解析サービス</string>
+    <string name="settings_resolver_desc">動画が見えないリンク（例：視頻号 sph）では、以下の第三者サービスを順に試します。</string>
+    <string name="settings_resolver_add">解析先を追加</string>
+    <string name="settings_resolver_add_desc">{url} または {id} を使ったURLテンプレート</string>
+    <string name="settings_resolver_reset">既定に戻す</string>
+    <string name="settings_resolver_reset_desc">組み込みプリセットに戻す（カスタムは上書き）</string>
+    <string name="settings_resolver_edit">解析先を編集</string>
+    <string name="settings_resolver_name">名前</string>
+    <string name="settings_resolver_template">URLテンプレート</string>
+    <string name="settings_resolver_key">APIキー（任意）</string>
+    <string name="settings_resolver_save">保存</string>
+    <string name="settings_resolver_delete">削除</string>
+    <string name="rs_resolver_bad_template">テンプレートが無効（{url} か {id} が必要）</string>
+    <string name="rs_resolver_http_error">HTTP %1$d が返りました</string>
+    <string name="rs_resolver_no_media">メディアが見つかりません</string>
+    <string name="rs_resolver_ok">解析成功：%1$d 件</string>
+    <string name="rs_resolver_failed">失敗：%2$s</string>
+    <string name="dl_back_to_latest">最新へ戻る</string>
 </resources>

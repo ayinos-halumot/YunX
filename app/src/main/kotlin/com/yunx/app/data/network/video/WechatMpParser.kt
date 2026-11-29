@@ -60,10 +60,12 @@ object WechatMpParser : VideoParser {
     override suspend fun parse(link: DetectedVideoLink, cookie: String): VideoParseResult = when (link.kind) {
         "article" -> parseArticle(link)
         "direct" -> parseDirect(link)
-        else -> throw VideoParseException(
-            VideoParseErrorKind.UNSUPPORTED,
-            AppStrings.get(R.string.er_wechat_sph_unsupported)
-        )
+        // 视频号（sph）：官方页面是空壳 SPA、需要鉴权，只能交给用户在设置里配置的外部解析服务
+        else -> com.yunx.app.data.network.resolver.ResolverHub.resolve(link.url)
+            ?: throw VideoParseException(
+                VideoParseErrorKind.UNSUPPORTED,
+                AppStrings.get(R.string.er_wechat_sph_unsupported)
+            )
     }
 
     // ---------------------------------------------------------------- 公众号文章
@@ -144,6 +146,14 @@ object WechatMpParser : VideoParser {
                 videoIndex += 1
                 medias += media.copy(fileName = "${base}_video_$videoIndex.mp4")
             }
+        }
+
+        // 仍无媒体：试一次外部解析服务（有些排版把播放器放在别处）
+        if (medias.none { it.kind == VideoMediaKind.VIDEO }) {
+            runCatching { com.yunx.app.data.network.resolver.ResolverHub.resolve(link.url) }
+                .getOrNull()?.medias?.filter { it.kind == VideoMediaKind.VIDEO }
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { medias.addAll(it) }
         }
 
         if (medias.isEmpty()) {

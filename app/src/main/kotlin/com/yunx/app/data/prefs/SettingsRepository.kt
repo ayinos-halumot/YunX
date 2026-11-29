@@ -227,6 +227,13 @@ class SettingsRepository(context: Context) {
      * webview / network / operation 六个模块的详细日志写进私有目录（见 `DiagnosticLog`）。
      * ★ 这里只存开关值，运行态由 `DiagnosticLog` 自己缓存（改完立刻生效，不必重启）。
      */
+    /** 外部解析服务配置（JSON 数组，见 ResolverRegistry） */
+    var resolverEndpointsJson: String
+        get() = prefs.getString("resolver_endpoints", "") ?: ""
+        set(value) {
+            prefs.edit().putString("resolver_endpoints", value).apply()
+        }
+
     var diagnosticMode: Boolean
         get() = prefs.getBoolean("diagnostic_mode", false)
         set(value) {

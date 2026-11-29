@@ -120,4 +120,23 @@
     <string name="sh_section_videos">Vidéos</string>
     <string name="sh_section_audios">Audio</string>
     <string name="sh_section_text">Texte</string>
+
+    <string name="settings_resolver_section">Services de résolution</string>
+    <string name="settings_resolver_desc">Pour les liens sans vidéo visible (ex. Channels sph), ces services tiers sont essayés dans l’ordre.</string>
+    <string name="settings_resolver_add">Ajouter un service</string>
+    <string name="settings_resolver_add_desc">Modèle d’URL avec {url} ou {id}</string>
+    <string name="settings_resolver_reset">Réinitialiser</string>
+    <string name="settings_resolver_reset_desc">Restaurer les préréglages (les entrées personnalisées seront écrasées)</string>
+    <string name="settings_resolver_edit">Modifier le service</string>
+    <string name="settings_resolver_name">Nom</string>
+    <string name="settings_resolver_template">Modèle d’URL</string>
+    <string name="settings_resolver_key">Clé API (facultatif)</string>
+    <string name="settings_resolver_save">Enregistrer</string>
+    <string name="settings_resolver_delete">Supprimer</string>
+    <string name="rs_resolver_bad_template">Modèle invalide ({url} ou {id} requis)</string>
+    <string name="rs_resolver_http_error">Le service a renvoyé HTTP %1$d</string>
+    <string name="rs_resolver_no_media">Aucun média trouvé</string>
+    <string name="rs_resolver_ok">Résolu : %1$d médias</string>
+    <string name="rs_resolver_failed">Échec : %2$s</string>
+    <string name="dl_back_to_latest">Revenir au plus récent</string>
 </resources>

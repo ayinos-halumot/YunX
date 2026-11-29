@@ -128,6 +128,8 @@ import com.yunx.app.data.download.DownloadPlatform
 import com.yunx.app.data.download.DownloadSaver
 import com.yunx.app.data.gopeed.GopeedEngine
 import com.yunx.app.data.network.HttpClients
+import com.yunx.app.data.network.resolver.ResolverEndpoint
+import com.yunx.app.data.network.resolver.ResolverRegistry
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.data.update.UpdateChecker
 import com.yunx.app.ui.SnackbarController
@@ -479,6 +481,75 @@ fun SettingsScreen(
             modifier = downloadSettingsRowModifier,
             onClick = onDownloadSettingsClick
         )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        SectionLabel(stringResource(R.string.settings_resolver_section))
+        Text(
+            text = stringResource(R.string.settings_resolver_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+        )
+        var resolverList by remember { mutableStateOf(ResolverRegistry.endpoints()) }
+        var editingIndex by remember { mutableStateOf<Int?>(null) }
+        var showAddResolver by remember { mutableStateOf(false) }
+        fun persist(list: List<ResolverEndpoint>) {
+            resolverList = list
+            settingsRepo.resolverEndpointsJson = ResolverRegistry.setAll(list)
+        }
+        resolverList.forEachIndexed { idx, ep ->
+            SettingsItem(
+                icon = Icons.Outlined.Extension,
+                shape = listGroupShape(
+                    when {
+                        resolverList.size == 1 -> ListGroupPos.SINGLE
+                        idx == 0 -> ListGroupPos.FIRST
+                        idx == resolverList.lastIndex -> ListGroupPos.LAST
+                        else -> ListGroupPos.MIDDLE
+                    }
+                ),
+                title = ep.name,
+                description = ep.template,
+                checked = ep.enabled,
+                onClick = {
+                    persist(resolverList.toMutableList().also { it[idx] = ep.copy(enabled = !ep.enabled) })
+                },
+                onLongClick = { editingIndex = idx }
+            )
+        }
+        SettingsItem(
+            icon = Icons.Outlined.Add,
+            shape = MaterialTheme.shapes.large,
+            title = stringResource(R.string.settings_resolver_add),
+            description = stringResource(R.string.settings_resolver_add_desc),
+            onClick = { showAddResolver = true }
+        )
+        SettingsItem(
+            icon = Icons.Outlined.Restore,
+            shape = MaterialTheme.shapes.large,
+            title = stringResource(R.string.settings_resolver_reset),
+            description = stringResource(R.string.settings_resolver_reset_desc),
+            onClick = { persist(ResolverRegistry.DEFAULT) }
+        )
+        val editTarget = editingIndex?.let { resolverList.getOrNull(it) }
+        if (editTarget != null || showAddResolver) {
+            ResolverEditDialog(
+                initial = editTarget,
+                onDismiss = { editingIndex = null; showAddResolver = false },
+                onDelete = {
+                    editingIndex?.let { i -> persist(resolverList.toMutableList().also { it.removeAt(i) }) }
+                    editingIndex = null; showAddResolver = false
+                },
+                onSave = { ep ->
+                    val list = resolverList.toMutableList()
+                    val i = editingIndex
+                    if (i != null && i in list.indices) list[i] = ep else list.add(ep)
+                    persist(list)
+                    editingIndex = null; showAddResolver = false
+                }
+            )
+        }
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -1418,4 +1489,51 @@ private fun RadioThreadRow(
             style = MaterialTheme.typography.bodyLarge
         )
     }
+}
+
+/** 解析服务编辑弹窗：名称 / 地址模板 / API Key；已有条目可删除 */
+@Composable
+private fun ResolverEditDialog(
+    initial: ResolverEndpoint?,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onSave: (ResolverEndpoint) -> Unit
+) {
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
+    var template by remember { mutableStateOf(initial?.template.orEmpty()) }
+    var key by remember { mutableStateOf(initial?.apiKey.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (initial == null) R.string.settings_resolver_add else R.string.settings_resolver_edit)) },
+        text = {
+            Column {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.settings_resolver_name)) }, singleLine = true)
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = template,
+                    onValueChange = { template = it },
+                    label = { Text(stringResource(R.string.settings_resolver_template)) },
+                    supportingText = { Text("{url} 或 {id}") },
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text(stringResource(R.string.settings_resolver_key)) }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = template.isNotBlank() && template.contains("{url}") || template.contains("{id}"),
+                onClick = { onSave(ResolverEndpoint(name.ifBlank { template }, template.trim(), key.trim(), initial?.enabled ?: true)) }
+            ) { Text(stringResource(R.string.settings_resolver_save)) }
+        },
+        dismissButton = {
+            Row {
+                if (initial != null) {
+                    TextButton(onClick = onDelete) { Text(stringResource(R.string.settings_resolver_delete)) }
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.sh_cancel)) }
+            }
+        }
+    )
 }
