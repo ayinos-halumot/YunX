@@ -879,14 +879,6 @@ private fun GroupedMediaContent(
             }
         }
 
-        if (result.text.isNotBlank()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_text") {
-                MediaSectionHeader(stringResource(R.string.sh_section_text), 1)
-            }
-            item(span = { GridItemSpan(maxLineSpan) }, key = "text_body") {
-                MediaTextSection(result.text)
-            }
-        }
     }
 }
 
@@ -997,37 +989,6 @@ private fun MediaTile(
                         modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.primary
                     )
-                }
-            }
-        }
-    }
-}
-
-/** 文案区：默认折叠 6 行，可展开/收起，可一键复制全文 */
-@Composable
-private fun MediaTextSection(text: String) {
-    var expanded by remember(text) { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (expanded) Int.MAX_VALUE else 6,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(stringResource(if (expanded) R.string.sh_collapse else R.string.sh_expand))
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { clipboard.setText(AnnotatedString(text)) }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.sh_copy_caption))
                 }
             }
         }
