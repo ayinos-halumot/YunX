@@ -199,7 +199,7 @@ object InstagramParser : VideoParser {
     /**
      * 在页面文档开始时就挂上，等页面渲染后：
      * 1. 记录所有 `naturalWidth>=1000` 的大图（轮播会新增）；
-     * 2. 有「下一步/Next」就按 0.9–1.6s 随机间隔逐张翻（最多 12 次），把每张都收进来；
+     * 2. 先关掉登录弹窗（它挡住 Next），再按 0.8–1.2s 间隔逐张翻（最多 24 次），连续 3 次没有新图就收工；
      * 3. 从 `performance` 里收 `.mp4` 请求地址（含 DASH 分轨）；
      * 4. 命中登录墙/频繁提示时提前收工并带上错误码。
      */
@@ -225,24 +225,47 @@ object InstagramParser : VideoParser {
       return o;
     }catch(e){ return []; }
   }
+  // 关掉「注册即可查看」登录弹窗：它盖在图上，Next 按钮点了也不前进（2026-11-30 实测）
+  function clickEl(el){try{el.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window}));}catch(e){try{el.click();}catch(e2){}}}
+  function dismissModal(){
+    var bt=bodyText();
+    if(!/注册 Instagram 即可|登录并继续|Log in and continue|See more from/.test(bt))return;
+    var els=[].slice.call(document.querySelectorAll("[aria-label]")),i;
+    for(i=0;i<els.length;i++){
+      var l=els[i].getAttribute("aria-label")||"";
+      if(l==="Close"||l==="关闭"||l==="關閉"||l==="关闭窗口"){clickEl(els[i]);break;}
+    }
+    var ds=[].slice.call(document.querySelectorAll("div[role=dialog]"));
+    for(i=0;i<ds.length;i++){try{ds[i].style.display="none";}catch(e){}}
+  }
   function finish(err){
     if(window.__yunxIgDone)return; addImgs();
-    var vids=[],v=[].slice.call(document.querySelectorAll('video'));
+    var vids=[],v=[].slice.call(document.querySelectorAll("video"));
     for(var i=0;i<v.length;i++){vids.push({d:v[i].duration||0,w:v[i].videoWidth||0,h:v[i].videoHeight||0});}
-    window.__yunxIgPayload=JSON.stringify({error:err||'',ogTitle:meta('og:title'),ogDesc:meta('og:description'),ogImage:meta('og:image'),imgs:imgs,mp4:mp4s(),prog:progressive(),vids:vids,url:location.href});
+    window.__yunxIgPayload=JSON.stringify({error:err||"",ogTitle:meta("og:title"),ogDesc:meta("og:description"),ogImage:meta("og:image"),imgs:imgs,mp4:mp4s(),prog:progressive(),vids:vids,url:location.href});
     window.__yunxIgDone=true;
   }
   function step(){
-    if(Date.now()-t0>22000){finish('');return;}
+    if(Date.now()-t0>26000){finish("");return;}
     var bt=bodyText();
-    if(/登录并继续|Log in and continue|有年龄限制/.test(bt)){finish('LOGIN_REQUIRED');return;}
-    if(/Please wait a few minutes|请稍后再试|操作过于频繁/.test(bt)){finish('RATE_LIMITED');return;}
+    if(/Please wait a few minutes|请稍后再试|操作过于频繁/.test(bt)){finish("RATE_LIMITED");return;}
+    dismissModal();
     addImgs();
-    if(!meta('og:title')){setTimeout(step,450);return;}
-    var next=[].slice.call(document.querySelectorAll('button,[role=button]')),btn=null;
-    for(var i=0;i<next.length;i++){var l=next[i].getAttribute('aria-label')||'';if(l==='下一步'||l==='Next'){btn=next[i];break;}}
-    if(btn&&clicks<12){clicks++;try{btn.click();}catch(e){} setTimeout(step,900+Math.random()*700);return;}
-    setTimeout(function(){finish('');},900);
+    if(!meta("og:title")){setTimeout(step,450);return;}
+    // 轮播：Next 按钮可能是 button 也可能是 div[role=button]，用事件派发点击（.click() 对部分节点无效）
+    var all=[].slice.call(document.querySelectorAll("button,[role=button],[aria-label]")),btn=null,i;
+    for(i=0;i<all.length;i++){var l=all[i].getAttribute("aria-label")||"";if(l==="下一步"||l==="Next"||l==="下一個"){btn=all[i];break;}}
+    var stalled=window.__yunxIgStall||0;
+    if(btn&&clicks<24){
+      var prev=imgs.length; clicks++; clickEl(btn);
+      setTimeout(function(){
+        addImgs();
+        window.__yunxIgStall=(imgs.length>prev)?0:(stalled+1);
+        if(window.__yunxIgStall>=3){finish("");}else{step();}
+      },780+Math.random()*420);
+      return;
+    }
+    setTimeout(function(){finish("");},900);
   }
   function boot(){setTimeout(step,600);}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();

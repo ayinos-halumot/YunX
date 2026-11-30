@@ -2752,6 +2752,12 @@ private const val PREEMPT_ENDGAME_MIN_AGE_MS = 3_000L
 4. **同链接内容折叠**：`buildDownloadEntries` 在文件夹组之外，把**没建文件夹**的任务按
    `平台 + 去掉末尾 (_video)?_数字 的标题` 归组，组内 ≥2 条即折叠（组名用该标题）。
 
+**2026-11-30 Instagram 轮播修复（1.5.1-dev1）**：
+① 现象：IG 多条图轮播只解析出 2 张。实测（Playwright/Edge）页面弹出「注册 Instagram 即可查看」登录弹窗盖住图片，
+   `button.click()` 对 IG 的容器无效，轮播停在第一屏预加载的 2 张（该帖实际 16 张）。
+② 修复 COLLECT_JS：先 dismissModal（按 aria-label 关弹窗 + 隐藏 div[role=dialog]）、改用 dispatchEvent(MouseEvent) 点击、
+   连续 3 次无新图即停、最多 24 次、超时 26s。
+
 **2026-11-29 正式版 1.5.0**：内部 dev1~dev10 转正（基线 1.4.1，功能改动升次版本号）。
 包含：X(Twitter) 解析修复、微信公众号内嵌视频、结果页四组（图片/视频/音乐）网格、下载页跟随最新 + 回到最新胶囊、
 重复解析提示文案、B 站多 P 全解析、解析服务功能整体移除、死代码与未用字符串清理。versionCode 34。
