@@ -56,19 +56,17 @@ object InstagramParser : VideoParser {
         // 带登录态时先随机等待：把"打开页面"的节奏做得像人（匿名则不需要）
         if (cookie.isNotBlank()) delay(900L + Random.nextLong(0, 1_200))
 
-        val json = HeadlessWebView.loadAndExtract(
-            url = link.url,
-            userAgent = VideoHttp.UA_CHROME,
-            readyCheckJs = "window.__yunxIgDone===true",
-            extractJs = "window.__yunxIgPayload||''",
-            timeoutMs = 35_000L,
-            extraDocumentStartJs = listOf(COLLECT_JS)
-        ) ?: throw VideoParseException(
-            VideoParseErrorKind.UNKNOWN,
-            AppStrings.get(R.string.er_ig_no_data)
-        )
-
-        val obj = runCatching { JSONObject(json) }.getOrNull() ?: throw VideoParseException(
+        // ① 丢掉分享链接里的跟踪参数（img_index/knvt/evlk/jplx 等）：带这些参数的页面常被重定向到登录墙
+        val canonical = canonicalUrl(link)
+        // ② 主站拿不到内容时退回 embed/captioned：embed 页不弹登录框，轮播、文案、视频都在
+        val embed = canonical.trimEnd('/') + "/embed/captioned/"
+        val first = collect(canonical)
+        var best = first
+        if (best == null || best.optString("error") == "LOGIN_REQUIRED" || mediaCount(best) == 0) {
+            val second = collect(embed)
+            if (second != null && mediaCount(second) > mediaCount(best)) best = second
+        }
+        val obj = best ?: throw VideoParseException(
             VideoParseErrorKind.UNKNOWN,
             AppStrings.get(R.string.er_ig_no_data)
         )
@@ -81,11 +79,16 @@ object InstagramParser : VideoParser {
                 VideoParseErrorKind.UNSUPPORTED,
                 AppStrings.get(R.string.er_ig_rate_limited)
             )
+            "REMOVED" -> throw VideoParseException(
+                VideoParseErrorKind.NOT_FOUND,
+                AppStrings.get(R.string.er_ig_removed)
+            )
         }
 
         val ogTitle = obj.optString("ogTitle").takeUnless { it == "null" }.orEmpty()
         val ogDesc = obj.optString("ogDesc").takeUnless { it == "null" }.orEmpty()
         val ogImage = obj.optString("ogImage").takeUnless { it == "null" }.orEmpty()
+        val captionText = obj.optString("cap").takeUnless { it == "null" }.orEmpty()
 
         val images = obj.optJSONArray("imgs")?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
@@ -102,7 +105,9 @@ object InstagramParser : VideoParser {
         }.orEmpty()
         // ② 兜底：DASH 分轨（视频 m86 + 音频 m78），没有渐进式时才用
         val audioUrl = if (progressive.isEmpty()) mp4s.firstOrNull { isAudioTrack(it) }.orEmpty() else ""
-        val videoUrl = progressive.firstOrNull() ?: mp4s.firstOrNull { !isAudioTrack(it) }.orEmpty()
+        val directVideo = obj.optString("video").takeUnless { it == "null" }.orEmpty()
+        val videoUrl = progressive.firstOrNull() ?: directVideo.takeIf { it.startsWith("http") }
+            ?: mp4s.firstOrNull { !isAudioTrack(it) }.orEmpty()
 
         val base = "instagram"
         val medias = mutableListOf<VideoMedia>()
@@ -142,11 +147,11 @@ object InstagramParser : VideoParser {
 
         return VideoParseResult(
             platform = platform,
-            title = captionOf(ogTitle),
+            title = captionOf(ogTitle).ifBlank { captionText.lineSequence().firstOrNull().orEmpty() },
             author = authorOf(ogTitle),
             authorId = authorIdOf(ogDesc),
             cover = ogImage,
-            text = captionOf(ogTitle),
+            text = captionOf(ogTitle).ifBlank { captionText },
             timestampSeconds = timestampOf(ogDesc),
             url = link.url,
             medias = medias
@@ -154,6 +159,39 @@ object InstagramParser : VideoParser {
     }
 
     /** 音频轨判定：IG 的 DASH 音频走 `/m78/`，或 `efg` 里带 `audio`/`heaac` */
+    /** 统一成「无跟踪参数」的帖子地址：https://www.instagram.com/{p|reel|tv}/{shortcode}/ */
+    private fun canonicalUrl(link: DetectedVideoLink): String {
+        val kind = when (link.kind.lowercase()) {
+            "reel", "reels" -> "reel"
+            "tv" -> "tv"
+            else -> "p"
+        }
+        return "https://www.instagram.com/" + kind + "/" + link.id + "/"
+    }
+
+    /** 打开一个页面并跑收集脚本，返回页面回传的 JSON；拿不到返回 null */
+    private suspend fun collect(url: String): JSONObject? {
+        val json = HeadlessWebView.loadAndExtract(
+            url = url,
+            userAgent = VideoHttp.UA_CHROME,
+            readyCheckJs = "window.__yunxIgDone===true",
+            extractJs = "window.__yunxIgPayload||''",
+            timeoutMs = 35_000L,
+            extraDocumentStartJs = listOf(COLLECT_JS)
+        ) ?: return null
+        return runCatching { JSONObject(json) }.getOrNull()
+    }
+
+    /** 一页里拿到的媒体数量（图片 + 视频 + 分轨），用来在「主站」和「embed」之间挑内容更全的那次 */
+    private fun mediaCount(obj: JSONObject?): Int {
+        if (obj == null) return 0
+        val imgs = obj.optJSONArray("imgs")?.length() ?: 0
+        val prog = obj.optJSONArray("prog")?.length() ?: 0
+        val mp4 = obj.optJSONArray("mp4")?.length() ?: 0
+        val direct = if (obj.optString("video").isNotBlank()) 1 else 0
+        return imgs + prog + mp4 + direct
+    }
+
     internal fun isAudioTrack(url: String): Boolean =
         url.contains("/m78/") || url.contains("heaac_audio") || url.contains("dash_ln_heaac")
 
@@ -205,12 +243,23 @@ object InstagramParser : VideoParser {
      */
     private val COLLECT_JS = """
 (function(){
-  window.__yunxIgPayload=''; window.__yunxIgDone=false;
-  var t0=Date.now(), imgs=[], clicks=0;
-  function meta(p){var a=[].slice.call(document.querySelectorAll('meta'));for(var i=0;i<a.length;i++){var n=a[i].getAttribute('property')||a[i].getAttribute('name');if(n===p)return a[i].getAttribute('content')||'';}return '';}
-  function addImgs(){var a=[].slice.call(document.querySelectorAll('img'));for(var i=0;i<a.length;i++){var im=a[i];if((im.naturalWidth||0)>=1000){var u=im.currentSrc||im.src||'';if(u&&imgs.indexOf(u)<0)imgs.push(u);}}}
-  function mp4s(){try{var r=[].slice.call(performance.getEntriesByType('resource')),o=[];for(var i=0;i<r.length;i++){var n=r[i].name||'';if(n.indexOf('.mp4')>=0){var u=n.split('&bytestart=')[0];if(o.indexOf(u)<0)o.push(u);}}}catch(e){return [];}return o;}
-  function bodyText(){return (document.body&&document.body.innerText)||'';}
+  window.__yunxIgPayload=""; window.__yunxIgDone=false;
+  var t0=Date.now(), imgs=[], clicks=0, mediaImgs=[];
+  function meta(p){var a=[].slice.call(document.querySelectorAll("meta"));for(var i=0;i<a.length;i++){var n=a[i].getAttribute("property")||a[i].getAttribute("name");if(n===p)return a[i].getAttribute("content")||"";}return "";}
+  function bodyText(){return (document.body&&document.body.innerText)||"";}
+  // 只收「帖子媒体」：IG 的帖子图带 t51.82787-15 段，头像/推荐位是 -19，混进来会多出一堆无关图
+  function addImgs(){
+    var a=[].slice.call(document.querySelectorAll("img")),i,im,u;
+    for(i=0;i<a.length;i++){
+      im=a[i]; u=im.currentSrc||im.src||"";
+      if(!u)continue;
+      var w=im.naturalWidth||0;
+      // 帖子媒体（t51.xxxx-15）只要不是缩略图就收：手机上 IG 常给 640/750 宽，卡 800 会漏图
+      if(/t51\.[0-9]+-15\//.test(u)){if(w>=300&&mediaImgs.indexOf(u)<0)mediaImgs.push(u);}
+      else if(w>=800&&imgs.indexOf(u)<0&&u.indexOf("-19/")<0)imgs.push(u);
+    }
+  }
+  function mp4s(){try{var r=[].slice.call(performance.getEntriesByType("resource")),o=[];for(var i=0;i<r.length;i++){var n=r[i].name||"";if(n.indexOf(".mp4")>=0){var u=n.split("&bytestart=")[0];if(o.indexOf(u)<0)o.push(u);}}}catch(e){return [];}return o;}
   // 单文件渐进式 mp4（video_versions，type 101/102/103）：自带音轨，无需合轨，兼容性最好
   function progressive(){
     try{
@@ -219,14 +268,14 @@ object InstagramParser : VideoParser {
       if(!blk) return [];
       var re=/"url":"([^"]+)"/g,o=[],m;
       while((m=re.exec(blk[1]))){
-        var u=m[1].replace(/\\\//g,'/').replace(/\\u0026/g,'&').replace(/&amp;/g,'&');
-        if(u.indexOf('http')===0&&o.indexOf(u)<0) o.push(u);
+        var u=m[1].replace(/\\\//g,"/").replace(/\\u0026/g,"&").replace(/&amp;/g,"&");
+        if(u.indexOf("http")===0&&o.indexOf(u)<0) o.push(u);
       }
       return o;
     }catch(e){ return []; }
   }
-  // 关掉「注册即可查看」登录弹窗：它盖在图上，Next 按钮点了也不前进（2026-11-30 实测）
   function clickEl(el){try{el.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window}));}catch(e){try{el.click();}catch(e2){}}}
+  // 主站会弹「注册即可查看」登录框，挡住轮播的 Next；embed 页没有弹窗，这里对两者都安全
   function dismissModal(){
     var bt=bodyText();
     if(!/注册 Instagram 即可|登录并继续|Log in and continue|See more from/.test(bt))return;
@@ -238,37 +287,43 @@ object InstagramParser : VideoParser {
     var ds=[].slice.call(document.querySelectorAll("div[role=dialog]"));
     for(i=0;i<ds.length;i++){try{ds[i].style.display="none";}catch(e){}}
   }
+  function caption(){var c=document.querySelector(".Caption");return c?((c.innerText||"").trim()):"";}
   function finish(err){
     if(window.__yunxIgDone)return; addImgs();
-    var vids=[],v=[].slice.call(document.querySelectorAll("video"));
-    for(var i=0;i<v.length;i++){vids.push({d:v[i].duration||0,w:v[i].videoWidth||0,h:v[i].videoHeight||0});}
-    window.__yunxIgPayload=JSON.stringify({error:err||"",ogTitle:meta("og:title"),ogDesc:meta("og:description"),ogImage:meta("og:image"),imgs:imgs,mp4:mp4s(),prog:progressive(),vids:vids,url:location.href});
+    var list=mediaImgs.length?mediaImgs:imgs;
+    var vids=[],v=[].slice.call(document.querySelectorAll("video")),direct="";
+    for(var i=0;i<v.length;i++){
+      var src=v[i].currentSrc||v[i].src||"";
+      vids.push({d:v[i].duration||0,w:v[i].videoWidth||0,h:v[i].videoHeight||0});
+      if(!direct&&/^https?:/.test(src))direct=src;
+    }
+    window.__yunxIgPayload=JSON.stringify({error:err||"",ogTitle:meta("og:title"),ogDesc:meta("og:description"),ogImage:meta("og:image"),imgs:list,mp4:mp4s(),prog:progressive(),vids:vids,video:direct,cap:caption(),url:location.href});
     window.__yunxIgDone=true;
   }
   function step(){
-    if(Date.now()-t0>26000){finish("");return;}
+    if(Date.now()-t0>24000){finish("");return;}
     var bt=bodyText();
     if(/Please wait a few minutes|请稍后再试|操作过于频繁/.test(bt)){finish("RATE_LIMITED");return;}
+    if(/链接可能已损坏|帖子可能已被移除|may have been removed|isn.t available/.test(bt)){finish("REMOVED");return;}
     dismissModal();
     addImgs();
-    if(!meta("og:title")){setTimeout(step,450);return;}
-    // 轮播：Next 按钮可能是 button 也可能是 div[role=button]，用事件派发点击（.click() 对部分节点无效）
+    if(!meta("og:title")&&!caption()&&mediaImgs.length===0&&imgs.length===0&&!document.querySelector("video")){setTimeout(step,450);return;}
     var all=[].slice.call(document.querySelectorAll("button,[role=button],[aria-label]")),btn=null,i;
     for(i=0;i<all.length;i++){var l=all[i].getAttribute("aria-label")||"";if(l==="下一步"||l==="Next"||l==="下一個"){btn=all[i];break;}}
     var stalled=window.__yunxIgStall||0;
-    if(btn&&clicks<24){
-      var prev=imgs.length; clicks++; clickEl(btn);
+    if(btn&&clicks<30){
+      var prev=mediaImgs.length+imgs.length; clicks++; clickEl(btn);
       setTimeout(function(){
         addImgs();
-        window.__yunxIgStall=(imgs.length>prev)?0:(stalled+1);
-        if(window.__yunxIgStall>=3){finish("");}else{step();}
+        window.__yunxIgStall=((mediaImgs.length+imgs.length)>prev)?0:(stalled+1);
+        if(window.__yunxIgStall>=4){finish("");}else{step();}
       },780+Math.random()*420);
       return;
     }
     setTimeout(function(){finish("");},900);
   }
   function boot(){setTimeout(step,600);}
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
 })();
-    """.trimIndent()
+""".trimIndent()
 }
