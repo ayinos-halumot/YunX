@@ -58,15 +58,14 @@ object InstagramParser : VideoParser {
 
         // ① 丢掉分享链接里的跟踪参数（img_index/knvt/evlk/jplx 等）：带这些参数的页面常被重定向到登录墙
         val canonical = canonicalUrl(link)
-        // ② 主站拿不到内容时退回 embed/captioned：embed 页不弹登录框，轮播、文案、视频都在
+        // ② 首选 embed/captioned：这个页面只渲染「本帖」，不会把推荐流 / 其它贴文的图混进来
+        //    （主站页面上有很多 t51.xxxx-15 的推荐图，按全页收集会多出十几张无关图）
         val embed = canonical.trimEnd('/') + "/embed/captioned/"
-        val first = collect(canonical)
-        var best = first
-        if (best == null || best.optString("error") == "LOGIN_REQUIRED" || mediaCount(best) == 0) {
-            val second = collect(embed)
-            if (second != null && mediaCount(second) > mediaCount(best)) best = second
-        }
-        val obj = best ?: throw VideoParseException(
+        val embedObj = collect(embed)
+        // ③ 视频帖在 embed 里常常只有视频轨（m86），音频轨（m78）只在主站页有 → 需要时再抓一次主站
+        val needMain = embedObj == null || mediaCount(embedObj) == 0 || needsMainPage(embedObj)
+        val mainObj = if (needMain) collect(canonical) else null
+        val obj = embedObj ?: mainObj ?: throw VideoParseException(
             VideoParseErrorKind.UNKNOWN,
             AppStrings.get(R.string.er_ig_no_data)
         )
@@ -90,19 +89,20 @@ object InstagramParser : VideoParser {
         val ogImage = obj.optString("ogImage").takeUnless { it == "null" }.orEmpty()
         val captionText = obj.optString("cap").takeUnless { it == "null" }.orEmpty()
 
-        val images = obj.optJSONArray("imgs")?.let { arr ->
-            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
-        }.orEmpty()
-        val mp4s = obj.optJSONArray("mp4")?.let { arr ->
-            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
-        }.orEmpty()
+        fun urlsOf(o: JSONObject?, key: String): List<String> =
+            o?.optJSONArray(key)?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+            }.orEmpty()
+
+        // 图片只认「只有本帖」的那一页（embed 优先）；主站页的图只在前者完全没有时兜底
+        val embedImages = urlsOf(embedObj, "imgs")
+        val images = embedImages.ifEmpty { urlsOf(obj, "imgs") }
+        val mp4s = (urlsOf(obj, "mp4") + urlsOf(mainObj, "mp4")).distinct()
 
         // ① 优先「单文件渐进式 mp4」：页面 HTML 的 `video_versions` 里有 type 101/102/103，
         //    实测带 avc1 + mp4a 双轨、1.2MB/24s，直接下载即可播放 —— 不需要合轨，
         //    也就绕开了 Android MediaExtractor 对 CMAF（fMP4）分轨不兼容的问题。
-        val progressive = obj.optJSONArray("prog")?.let { arr ->
-            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
-        }.orEmpty()
+        val progressive = (urlsOf(obj, "prog") + urlsOf(mainObj, "prog")).distinct()
         // ② 兜底：DASH 分轨（视频 m86 + 音频 m78），没有渐进式时才用
         val audioUrl = if (progressive.isEmpty()) mp4s.firstOrNull { isAudioTrack(it) }.orEmpty() else ""
         val directVideo = obj.optString("video").takeUnless { it == "null" }.orEmpty()
@@ -148,7 +148,7 @@ object InstagramParser : VideoParser {
         return VideoParseResult(
             platform = platform,
             title = captionOf(ogTitle).ifBlank { captionText.lineSequence().firstOrNull().orEmpty() },
-            author = authorOf(ogTitle),
+            author = authorOf(ogTitle).ifBlank { captionText.trim().substringBefore(" ").trim() },
             authorId = authorIdOf(ogDesc),
             cover = ogImage,
             text = captionOf(ogTitle).ifBlank { captionText },
@@ -180,6 +180,18 @@ object InstagramParser : VideoParser {
             extraDocumentStartJs = listOf(COLLECT_JS)
         ) ?: return null
         return runCatching { JSONObject(json) }.getOrNull()
+    }
+
+    /** embed 页只有视频轨（m86）、没有音频轨（m78）时，需要再抓一次主站页补齐声音 */
+    private fun needsMainPage(obj: JSONObject): Boolean {
+        val prog = obj.optJSONArray("prog")?.length() ?: 0
+        if (prog > 0) return false
+        val mp4 = obj.optJSONArray("mp4")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+        }.orEmpty()
+        if (mp4.any { isAudioTrack(it) }) return false
+        val hasVideo = mp4.isNotEmpty() || obj.optString("video").startsWith("http")
+        return hasVideo
     }
 
     /** 一页里拿到的媒体数量（图片 + 视频 + 分轨），用来在「主站」和「embed」之间挑内容更全的那次 */
@@ -254,8 +266,14 @@ object InstagramParser : VideoParser {
       im=a[i]; u=im.currentSrc||im.src||"";
       if(!u)continue;
       var w=im.naturalWidth||0;
-      // 帖子媒体（t51.xxxx-15）只要不是缩略图就收：手机上 IG 常给 640/750 宽，卡 800 会漏图
-      if(/t51\.[0-9]+-15\//.test(u)){if(w>=300&&mediaImgs.indexOf(u)<0)mediaImgs.push(u);}
+      // 只收「本帖轮播」里的图：IG 的轮播 slide 容器是 _aagv；HoverCard 里是头像/推荐缩略图（104px），必须排除
+      // （主站页整页还有十几张别的贴文/推荐流的大图，所以图片一律以 embed 页为准）
+      if(/t51\.[0-9]+-15\//.test(u)){
+        var pcls=String((im.parentElement&&im.parentElement.className)||"");
+        var inSlide=/_aagv/.test(pcls);
+        var big=w>=250&&!/HoverCard/.test(pcls);
+        if((inSlide||big)&&mediaImgs.indexOf(u)<0)mediaImgs.push(u);
+      }
       else if(w>=800&&imgs.indexOf(u)<0&&u.indexOf("-19/")<0)imgs.push(u);
     }
   }
