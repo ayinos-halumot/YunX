@@ -2752,6 +2752,12 @@ private const val PREEMPT_ENDGAME_MIN_AGE_MS = 3_000L
 4. **同链接内容折叠**：`buildDownloadEntries` 在文件夹组之外，把**没建文件夹**的任务按
    `平台 + 去掉末尾 (_video)?_数字 的标题` 归组，组内 ≥2 条即折叠（组名用该标题）。
 
+**2026-12-04 Instagram 登录态与单图帖修复（1.5.1-dev4）**：
+① 登录页在已登录时会跳过表单直进首页、且没有退出入口 → 顶栏显示「当前账号：xxx / 未登录」，已登录时提供「退出登录」（逐条过期 Cookie 后重载登录页）。
+② IG 没有 validateCookie → 匿名 Cookie 也会被存成账号、昵称空白 → 新增 validateCookie：无头打开首页读头像 alt 得用户名，无效返回 null。
+③ 保存的 Cookie 没有写回 WebView Cookie 库 → 新增 ensureCookies(cookie)，解析/校验前注入 instagram.com 与 www.instagram.com。
+④ 单图/协作者帖拿不到图：embed 主图父容器是 EmbeddedMedia（非 _aagv）且首屏 naturalWidth=0，被旧过滤挡掉 → 识别 EmbeddedMedia、阈值改 200、空结果重试两次、og:image 兜底。
+
 **2026-12-04 Instagram 图片串入其它贴文修复（1.5.1-dev3）**：
 ① 现象：解析结果里混进了别的贴文图片（实测同一条链接：主站页整页有 13 张 t51*-15 图，本帖只有 4 张）。
 ② 修复：图片只从 embed/captioned 页取；只收轮播 slide 容器 _aagv 内的图（排除 HoverCard 104px 头像/推荐缩略图）；

@@ -184,4 +184,9 @@
     <string name="lg_xunlei_paste_hint">Après vous être connecté à pan.xunlei.com dans un navigateur de bureau, copiez la valeur de %1$s depuis le localStorage dans les outils de développement (le JSON entier convient)</string>
     <string name="lg_paste_credential_hint">Coller le JSON de l\'identifiant…</string>
     <string name="lg_credential_invalid">Identifiant invalide ou expiré. Vérifiez que vous avez copié le contenu complet</string>
+
+    <string name="lg_current_account">Connecté en tant que %1$s</string>
+    <string name="lg_not_logged_in">Non connecté</string>
+    <string name="lg_logout">Se déconnecter</string>
+    <string name="lg_logout_done">Déconnecté. Vous pouvez vous connecter avec un autre compte</string>
 </resources>

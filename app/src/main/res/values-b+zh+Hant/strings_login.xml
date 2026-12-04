@@ -184,4 +184,9 @@
     <string name="lg_xunlei_paste_hint">在電腦瀏覽器登入 pan.xunlei.com 後，從開發人員工具複製 localStorage 中 %1$s 的值（整段 JSON 即可）</string>
     <string name="lg_paste_credential_hint">貼上憑證 JSON…</string>
     <string name="lg_credential_invalid">憑證無效或已過期，請確認複製的是完整內容</string>
+
+    <string name="lg_current_account">目前帳號：%1$s</string>
+    <string name="lg_not_logged_in">未登入</string>
+    <string name="lg_logout">登出</string>
+    <string name="lg_logout_done">已登出，可以換帳號重新登入</string>
 </resources>

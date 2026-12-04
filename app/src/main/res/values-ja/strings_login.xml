@@ -184,4 +184,9 @@
     <string name="lg_xunlei_paste_hint">パソコンのブラウザで pan.xunlei.com にログイン後、開発者ツールで localStorage の %1$s の値をコピーしてください（JSON 全体で構いません）</string>
     <string name="lg_paste_credential_hint">認証情報 JSON を貼り付け…</string>
     <string name="lg_credential_invalid">認証情報が無効または失効しています。完全な内容をコピーしたか確認してください</string>
+
+    <string name="lg_current_account">ログイン中：%1$s</string>
+    <string name="lg_not_logged_in">未ログイン</string>
+    <string name="lg_logout">ログアウト</string>
+    <string name="lg_logout_done">ログアウトしました。別のアカウントでログインできます</string>
 </resources>

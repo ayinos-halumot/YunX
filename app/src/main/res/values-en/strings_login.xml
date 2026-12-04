@@ -184,4 +184,9 @@
     <string name="lg_xunlei_paste_hint">After signing in to pan.xunlei.com in a desktop browser, copy the value of %1$s from localStorage in Developer Tools (the whole JSON is fine)</string>
     <string name="lg_paste_credential_hint">Paste credential JSON…</string>
     <string name="lg_credential_invalid">Invalid or expired credential. Please make sure you copied the complete content</string>
+
+    <string name="lg_current_account">Signed in as %1$s</string>
+    <string name="lg_not_logged_in">Not signed in</string>
+    <string name="lg_logout">Sign out</string>
+    <string name="lg_logout_done">Signed out. You can sign in with another account</string>
 </resources>

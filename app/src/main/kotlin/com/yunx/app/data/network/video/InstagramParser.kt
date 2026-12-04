@@ -52,6 +52,40 @@ object InstagramParser : VideoParser {
         "Referer" to "https://www.instagram.com/"
     )
 
+    /**
+     * 网页登录后的校验：问 Instagram「我是谁」。
+     *
+     * ★ 默认实现只判非空，于是任何一份「页面已加载但没登录」的 Cookie 都能存成账号，
+     *   账号列表里也看不到昵称（用户不知道自己登的是谁）。这里用无头 WebView 打开首页，
+     *   从导航栏头像的 alt（形如 xxx 的头像 / xxx profile picture）里读出用户名。
+     */
+    override suspend fun validateCookie(cookie: String): String? {
+        if (cookie.isBlank()) return null
+        ensureCookies(cookie)
+        val json = HeadlessWebView.loadAndExtract(
+            url = "https://www.instagram.com/",
+            userAgent = VideoHttp.UA_CHROME,
+            readyCheckJs = "window.__yunxIgUserDone===true",
+            extractJs = "JSON.stringify(window.__yunxIgUser)",
+            timeoutMs = 20_000L,
+            extraDocumentStartJs = listOf(USER_JS)
+        ) ?: return null
+        val user = json.trim().trim('"').trim()
+        return user.takeIf { it.isNotBlank() }
+    }
+
+    /** 把传入的 Cookie 写进 WebView 的 Cookie 库（手动粘贴 Cookie 时库里是空的，必须补） */
+    private fun ensureCookies(cookie: String) {
+        if (cookie.isBlank()) return
+        val cm = android.webkit.CookieManager.getInstance()
+        for (url in listOf("https://www.instagram.com/", "https://instagram.com/")) {
+            cookie.split(";").map { it.trim() }.filter { it.contains("=") }.forEach { kv ->
+                cm.setCookie(url, kv + "; Path=/; Secure")
+            }
+        }
+        cm.flush()
+    }
+
     override suspend fun parse(link: DetectedVideoLink, cookie: String): VideoParseResult {
         // 带登录态时先随机等待：把"打开页面"的节奏做得像人（匿名则不需要）
         if (cookie.isNotBlank()) delay(900L + Random.nextLong(0, 1_200))
@@ -96,7 +130,15 @@ object InstagramParser : VideoParser {
 
         // 图片只认「只有本帖」的那一页（embed 优先）；主站页的图只在前者完全没有时兜底
         val embedImages = urlsOf(embedObj, "imgs")
-        val images = embedImages.ifEmpty { urlsOf(obj, "imgs") }
+        // ★ 单图帖的 embed 页有时没有 og:image，也来不及 load 出 <img>（只拿到文案）；
+        //   这时用「主站 og:image」当兜底——它就是本帖第一张图，不会像主站整页那样混入推荐流。
+        val ogImageFallback = listOf(mainObj, embedObj, obj)
+            .filterNotNull()
+            .mapNotNull { it.optString("ogImage").takeIf { u -> u.startsWith("http") } }
+            .distinct()
+        val images = embedImages
+            .ifEmpty { ogImageFallback }
+            .ifEmpty { urlsOf(obj, "imgs") }
         val mp4s = (urlsOf(obj, "mp4") + urlsOf(mainObj, "mp4")).distinct()
 
         // ① 优先「单文件渐进式 mp4」：页面 HTML 的 `video_versions` 里有 type 101/102/103，
@@ -253,6 +295,29 @@ object InstagramParser : VideoParser {
      * 3. 从 `performance` 里收 `.mp4` 请求地址（含 DASH 分轨）；
      * 4. 命中登录墙/频繁提示时提前收工并带上错误码。
      */
+    /** 读取「当前登录用户名」：从导航栏头像 alt 里取，完成后置 done 标记 */
+    private val USER_JS = """
+(function(){
+  window.__yunxIgUser=""; window.__yunxIgUserDone=false;
+  var t0=Date.now();
+  function pick(){
+    var alts=[].slice.call(document.querySelectorAll("img[alt]")).map(function(i){return i.alt||"";}),i,m;
+    for(i=0;i<alts.length;i++){
+      m=/([A-Za-z0-9._]{2,30})(?: 的头像| 的個人檔案| profile picture| profile photo)/.exec(alts[i]);
+      if(m)return m[1];
+    }
+    return "";
+  }
+  function step(){
+    var u=pick();
+    if(u){window.__yunxIgUser=u;window.__yunxIgUserDone=true;return;}
+    if(Date.now()-t0>15000){window.__yunxIgUserDone=true;return;}
+    setTimeout(step,500);
+  }
+  step();
+})();
+"""
+
     private val COLLECT_JS = """
 (function(){
   window.__yunxIgPayload=""; window.__yunxIgDone=false;
@@ -270,8 +335,8 @@ object InstagramParser : VideoParser {
       // （主站页整页还有十几张别的贴文/推荐流的大图，所以图片一律以 embed 页为准）
       if(/t51\.[0-9]+-15\//.test(u)){
         var pcls=String((im.parentElement&&im.parentElement.className)||"");
-        var inSlide=/_aagv/.test(pcls);
-        var big=w>=250&&!/HoverCard/.test(pcls);
+        var inSlide=/_aagv|EmbeddedMedia/.test(pcls);
+        var big=w>=200&&!/HoverCard/.test(pcls);
         if((inSlide||big)&&mediaImgs.indexOf(u)<0)mediaImgs.push(u);
       }
       else if(w>=800&&imgs.indexOf(u)<0&&u.indexOf("-19/")<0)imgs.push(u);
@@ -308,7 +373,13 @@ object InstagramParser : VideoParser {
   function caption(){var c=document.querySelector(".Caption");return c?((c.innerText||"").trim()):"";}
   function finish(err){
     if(window.__yunxIgDone)return; addImgs();
+    // embed 页的主图常常在 caption 之后才 load 完：一次拿不到就等一会儿再试（最多两次）
+    if(!mediaImgs.length&&!imgs.length){
+      window.__yunxIgRetry=(window.__yunxIgRetry||0)+1;
+      if(window.__yunxIgRetry<=2&&Date.now()-t0<20000){setTimeout(function(){finish(err);},1200);return;}
+    }
     var list=mediaImgs.length?mediaImgs:imgs;
+    if(!list.length){var og=meta("og:image");if(og)list=[og];}
     var vids=[],v=[].slice.call(document.querySelectorAll("video")),direct="";
     for(var i=0;i<v.length;i++){
       var src=v[i].currentSrc||v[i].src||"";

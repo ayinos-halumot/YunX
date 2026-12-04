@@ -41,6 +41,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
@@ -122,6 +123,8 @@ fun VideoLoginScreen(
     val scope = rememberCoroutineScope()
     var isSaving by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
+    // 当前页面显示的登录账号（空 = 未登录）：登录页在已登录时会直接跳进首页，用户看不到表单也不知道登的是谁
+    var currentUser by remember(platform) { mutableStateOf("") }
     // 主文档加载失败的原因（非空时盖一张错误卡片）：网络不通/被墙在部分平台是常态，必须让用户看见
     var loadError by remember { mutableStateOf<String?>(null) }
     /**
@@ -206,6 +209,10 @@ fun VideoLoginScreen(
                     platform.loginViewportWidth?.let { width ->
                         view?.evaluateJavascript(desktopViewportScript(width), null)
                     }
+                    // 读「当前登录的是谁」：IG 已登录会从 /accounts/login/ 直接跳到首页，用户看不到表单
+                    view?.evaluateJavascript(CURRENT_USER_JS) { raw ->
+                        currentUser = raw.orEmpty().trim().trim('"').trim()
+                    }
                     // 首次加载完成后再等一会儿取「游客基线」Cookie：游客凭证常由页面 JS 种下，
                     // 加载完成的瞬间可能还没写完（只取一次，见 guestCookie 的说明）
                     if (!baselineCaptured) {
@@ -280,7 +287,18 @@ fun VideoLoginScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(stringResource(R.string.lg_platform_login_title, platform.displayName), style = MaterialTheme.typography.titleLarge)
+                    Column {
+                        Text(
+                            text = stringResource(R.string.lg_platform_login_title, platform.displayName),
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = if (currentUser.isBlank()) stringResource(R.string.lg_not_logged_in)
+                            else stringResource(R.string.lg_current_account, currentUser),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = { if (!isSaving && !isSavingManual) onBack() }) {
@@ -288,6 +306,27 @@ fun VideoLoginScreen(
                     }
                 },
                 actions = {
+                    // 退出登录：登录页在已登录时会直接跳首页、且不允许输入账密；必须能给用户一个「换个账号」的入口
+                    if (currentUser.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                if (!isSaving && !isSavingManual) {
+                                    clearCookiesFor(cookieUrl)
+                                    currentUser = ""
+                                    loadError = null
+                                    isLoading = true
+                                    webView.loadUrl(platform.loginUrl)
+                                    SnackbarController.show(AppStrings.get(R.string.lg_logout_done))
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Outlined.Logout,
+                                contentDescription = stringResource(R.string.lg_logout),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     // 刷新：登录流程里的失败（验证码 token 失效、页面状态过期）平台自己会提示「请刷新网页」，
                     // 得给用户一个能刷的入口 —— 以前只能返回再进来
                     IconButton(
@@ -722,4 +761,29 @@ private fun cookieScalarText(value: Any?): String? = when (value) {
     is Number -> value.toString()
     is Boolean -> if (value) "true" else "false"
     else -> null
+}
+
+/** 读取「当前登录用户名」：IG 等平台导航栏头像的 alt 形如「xxx 的头像 / xxx profile picture」 */
+private val CURRENT_USER_JS = """
+(function(){
+  var alts=[].slice.call(document.querySelectorAll("img[alt]")).map(function(i){return i.alt||"";}),i,m;
+  for(i=0;i<alts.length;i++){
+    m=/([A-Za-z0-9._]{2,30})(?: 的头像| 的個人檔案| profile picture| profile photo)/.exec(alts[i]);
+    if(m)return m[1];
+  }
+  return "";
+})();
+"""
+
+/** 退出登录：把该域下的 Cookie 逐个置为过期（Android 没有「只清某域」的 API，只能按名字过期） */
+private fun clearCookiesFor(url: String) {
+    val cm = CookieManager.getInstance()
+    val urls = listOf(url, url.replace("https://", "https://www."))
+    for (u in urls) {
+        cm.getCookie(u).orEmpty().split(";").map { it.trim() }.filter { it.contains("=") }.forEach { kv ->
+            val name = kv.substringBefore("=")
+            cm.setCookie(u, name + "=; Max-Age=0; Path=/")
+        }
+    }
+    cm.flush()
 }
