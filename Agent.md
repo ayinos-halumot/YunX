@@ -2752,6 +2752,13 @@ private const val PREEMPT_ENDGAME_MIN_AGE_MS = 3_000L
 4. **同链接内容折叠**：`buildDownloadEntries` 在文件夹组之外，把**没建文件夹**的任务按
    `平台 + 去掉末尾 (_video)?_数字 的标题` 归组，组内 ≥2 条即折叠（组名用该标题）。
 
+**2026-12-04 Instagram 原图优先（1.5.1-dev5）**：
+① 现象：抓到的图 640×640 方形裁切、模糊（用户实拍对比原图 2416×3200）。根因：embed 采集偶尔为空时回落 og:image，
+   而 og:image 的 stp 是 `c483.0.1449.1449a_…_s640x640`（裁切+缩放）。
+② 修复：采集时每张图记 hd（stp→dst-jpg_e35_tt6，去裁切/尺寸）/ srcset 最大候选 / 页面地址三档；
+   解析用 Range 0-0 逐档探测取可用项；og:image 必须先 normalizeIgImage 才允许兜底；cover 同步规范化。
+③ 坑：IG CDN 删 `_nc_gid/_nc_ss/_nc_ct` 会 403，只能改 stp。实测 e35 地址 206、完整文件 2416×3200/1.1MB。
+
 **2026-12-04 Instagram 登录态与单图帖修复（1.5.1-dev4）**：
 ① 登录页在已登录时会跳过表单直进首页、且没有退出入口 → 顶栏显示「当前账号：xxx / 未登录」，已登录时提供「退出登录」（逐条过期 Cookie 后重载登录页）。
 ② IG 没有 validateCookie → 匿名 Cookie 也会被存成账号、昵称空白 → 新增 validateCookie：无头打开首页读头像 alt 得用户名，无效返回 null。

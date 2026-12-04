@@ -129,16 +129,16 @@ object InstagramParser : VideoParser {
             }.orEmpty()
 
         // 图片只认「只有本帖」的那一页（embed 优先）；主站页的图只在前者完全没有时兜底
-        val embedImages = urlsOf(embedObj, "imgs")
-        // ★ 单图帖的 embed 页有时没有 og:image，也来不及 load 出 <img>（只拿到文案）；
-        //   这时用「主站 og:image」当兜底——它就是本帖第一张图，不会像主站整页那样混入推荐流。
+        val embedImages = resolveImages(mediaCandidates(embedObj))
+        // ★ 用户明确要求：不要「裁切图兜底」。og:image 天生是 s640x640 方形裁切，
+        //   必须先规范化成 e35 原图参数才允许用（normalizeIgImage）。
         val ogImageFallback = listOf(mainObj, embedObj, obj)
             .filterNotNull()
-            .mapNotNull { it.optString("ogImage").takeIf { u -> u.startsWith("http") } }
+            .mapNotNull { normalizeIgImage(it.optString("ogImage")) }
             .distinct()
         val images = embedImages
             .ifEmpty { ogImageFallback }
-            .ifEmpty { urlsOf(obj, "imgs") }
+            .ifEmpty { urlsOf(obj, "imgs").mapNotNull { normalizeIgImage(it) } }
         val mp4s = (urlsOf(obj, "mp4") + urlsOf(mainObj, "mp4")).distinct()
 
         // ① 优先「单文件渐进式 mp4」：页面 HTML 的 `video_versions` 里有 type 101/102/103，
@@ -172,9 +172,10 @@ object InstagramParser : VideoParser {
             )
         }
         // 视频帖没有可用大图时，把封面当一张图（可下载）
-        if (medias.isEmpty() && ogImage.isNotBlank()) {
+        val ogOriginal = normalizeIgImage(ogImage)
+        if (medias.isEmpty() && ogOriginal != null) {
             medias += VideoMedia(
-                url = ogImage,
+                url = ogOriginal,
                 kind = VideoMediaKind.IMAGE,
                 fileName = "${base}_cover.jpg",
                 headers = mediaHeaders
@@ -192,12 +193,29 @@ object InstagramParser : VideoParser {
             title = captionOf(ogTitle).ifBlank { captionText.lineSequence().firstOrNull().orEmpty() },
             author = authorOf(ogTitle).ifBlank { captionText.trim().substringBefore(" ").trim() },
             authorId = authorIdOf(ogDesc),
-            cover = ogImage,
+            cover = normalizeIgImage(ogImage) ?: ogImage,
             text = captionOf(ogTitle).ifBlank { captionText },
             timestampSeconds = timestampOf(ogDesc),
             url = link.url,
             medias = medias
         )
+    }
+
+    /**
+     * 把 IG 的图片地址规范化成「原图」参数：去掉 stp 里的裁切（c…a）与尺寸（sWxH），只留 dst-jpg_e35。
+     *
+     * ★ 实测：同一条媒体路径，`s640x640` 会给 640px 方形裁切图（社交卡片规格，常切掉头/脚），
+     *   `dst-jpg_e35` 给的是原图（2416x3200、1.1MB）。所以裁切/缩略参数一律不保留。
+     *   签名参数（oh/oe/_nc_*）必须原样保留，否则 403。
+     */
+    internal fun normalizeIgImage(url: String): String? {
+        if (!url.startsWith("http")) return null
+        val q = url.indexOf('?')
+        if (q < 0) return url
+        val base = url.substring(0, q)
+        val kept = url.substring(q + 1).split("&")
+            .filter { it.isNotBlank() && !it.startsWith("stp=") }
+        return base + "?" + (listOf("stp=dst-jpg_e35_tt6") + kept).joinToString("&")
     }
 
     /** 音频轨判定：IG 的 DASH 音频走 `/m78/`，或 `efg` 里带 `audio`/`heaac` */
@@ -234,6 +252,38 @@ object InstagramParser : VideoParser {
         if (mp4.any { isAudioTrack(it) }) return false
         val hasVideo = mp4.isNotEmpty() || obj.optString("video").startsWith("http")
         return hasVideo
+    }
+
+    /** 从 payload 的 media[] 里取每张图的三档候选（hd → srcset 最大 → 页面地址） */
+    private fun mediaCandidates(o: JSONObject?): List<List<String>> {
+        val arr = o?.optJSONArray("media") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val m = arr.optJSONObject(i) ?: return@mapNotNull null
+            listOf(m.optString("hd"), m.optString("s"), m.optString("u"))
+                .filter { it.startsWith("http") }
+                .distinct()
+                .takeIf { it.isNotEmpty() }
+        }
+    }
+
+    /**
+     * 逐档校验可访问性：IG 的 CDN 地址带签名（oh/oe），偶尔会 403/过期；
+     * 用 Range: bytes=0-0 探一下（几乎不耗流量），第一个 2xx 的就是要用的地址。
+     * 全部失败时退回第一档（hd），交给下载器报错。
+     */
+    private suspend fun resolveImages(candidates: List<List<String>>): List<String> {
+        if (candidates.isEmpty()) return emptyList()
+        return candidates.map { list ->
+            var chosen = list.first()
+            for (u in list) {
+                val ok = runCatching {
+                    val r = VideoHttp.request(u, headers = mediaHeaders + mapOf("Range" to "bytes=0-0"))
+                    r.status in 200..299 || r.status == 206
+                }.getOrDefault(false)
+                if (ok) { chosen = u; break }
+            }
+            chosen
+        }.distinct()
     }
 
     /** 一页里拿到的媒体数量（图片 + 视频 + 分轨），用来在「主站」和「embed」之间挑内容更全的那次 */
@@ -325,19 +375,41 @@ object InstagramParser : VideoParser {
   function meta(p){var a=[].slice.call(document.querySelectorAll("meta"));for(var i=0;i<a.length;i++){var n=a[i].getAttribute("property")||a[i].getAttribute("name");if(n===p)return a[i].getAttribute("content")||"";}return "";}
   function bodyText(){return (document.body&&document.body.innerText)||"";}
   // 只收「帖子媒体」：IG 的帖子图带 t51.82787-15 段，头像/推荐位是 -19，混进来会多出一堆无关图
+  // ★ 把 IG 的缩略图参数换成「原图」参数：去掉 stp 里的 c…a 裁切 与 sWxH 尺寸，只留 dst-jpg_e35。
+  //   实测同一条路径：s640x640 方形裁切 → 640px；e35 → 2416x3200、1.1MB（才是原图）。
+  function hdUrl(u){
+    var i=u.indexOf("?"); if(i<0)return u;
+    var base=u.slice(0,i), qs=u.slice(i+1);
+    var parts=qs.split("&").filter(function(p){return p&&p.indexOf("stp=")!==0;});
+    parts.unshift("stp=dst-jpg_e35_tt6");
+    return base+"?"+parts.join("&");
+  }
+  // srcset 里挑宽度最大的那个候选
+  function bestSrcset(im){
+    var ss=im.getAttribute&&im.getAttribute("srcset"); if(!ss)return "";
+    var best="", bw=-1;
+    ss.split(",").forEach(function(item){
+      var p=item.trim().split(/\s+/); if(!p[0])return;
+      var w=parseInt((p[1]||"").replace("w",""),10); if(isNaN(w))w=0;
+      if(w>bw){bw=w;best=p[0];}
+    });
+    return best;
+  }
   function addImgs(){
     var a=[].slice.call(document.querySelectorAll("img")),i,im,u;
     for(i=0;i<a.length;i++){
       im=a[i]; u=im.currentSrc||im.src||"";
       if(!u)continue;
       var w=im.naturalWidth||0;
-      // 只收「本帖轮播」里的图：IG 的轮播 slide 容器是 _aagv；HoverCard 里是头像/推荐缩略图（104px），必须排除
-      // （主站页整页还有十几张别的贴文/推荐流的大图，所以图片一律以 embed 页为准）
       if(/t51\.[0-9]+-15\//.test(u)){
         var pcls=String((im.parentElement&&im.parentElement.className)||"");
         var inSlide=/_aagv|EmbeddedMedia/.test(pcls);
         var big=w>=200&&!/HoverCard/.test(pcls);
-        if((inSlide||big)&&mediaImgs.indexOf(u)<0)mediaImgs.push(u);
+        if(inSlide||big){
+          var dup=false;
+          for(var k=0;k<mediaImgs.length;k++){if(mediaImgs[k].u===u){dup=true;break;}}
+          if(!dup)mediaImgs.push({u:u,hd:hdUrl(u),s:bestSrcset(im),w:w,h:im.naturalHeight||0});
+        }
       }
       else if(w>=800&&imgs.indexOf(u)<0&&u.indexOf("-19/")<0)imgs.push(u);
     }
@@ -378,15 +450,14 @@ object InstagramParser : VideoParser {
       window.__yunxIgRetry=(window.__yunxIgRetry||0)+1;
       if(window.__yunxIgRetry<=2&&Date.now()-t0<20000){setTimeout(function(){finish(err);},1200);return;}
     }
-    var list=mediaImgs.length?mediaImgs:imgs;
-    if(!list.length){var og=meta("og:image");if(og)list=[og];}
+    var list=mediaImgs.length?mediaImgs:imgs.map(function(x){return {u:x,hd:x,s:"",w:0,h:0};});
     var vids=[],v=[].slice.call(document.querySelectorAll("video")),direct="";
     for(var i=0;i<v.length;i++){
       var src=v[i].currentSrc||v[i].src||"";
       vids.push({d:v[i].duration||0,w:v[i].videoWidth||0,h:v[i].videoHeight||0});
       if(!direct&&/^https?:/.test(src))direct=src;
     }
-    window.__yunxIgPayload=JSON.stringify({error:err||"",ogTitle:meta("og:title"),ogDesc:meta("og:description"),ogImage:meta("og:image"),imgs:list,mp4:mp4s(),prog:progressive(),vids:vids,video:direct,cap:caption(),url:location.href});
+    window.__yunxIgPayload=JSON.stringify({error:err||"",ogTitle:meta("og:title"),ogDesc:meta("og:description"),ogImage:meta("og:image"),imgs:list.map(function(x){return x.u;}),media:list,mp4:mp4s(),prog:progressive(),vids:vids,video:direct,cap:caption(),url:location.href});
     window.__yunxIgDone=true;
   }
   function step(){
