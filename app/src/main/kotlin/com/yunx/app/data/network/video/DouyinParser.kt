@@ -271,7 +271,8 @@ object DouyinParser : VideoParser {
         DiagnosticLog.warn(
             DiagnosticLog.NETWORK, "douyin_webview_media",
             "src=${obj.optString("src")} images=${images.size} motions=${obj.optString("motionCount")} " +
-                "ssr=${obj.optString("ssr")} imgKeys=${obj.optString("imgKeys")} " +
+                "ssr=${obj.optString("ssr")} timeline=${obj.optString("domTimeline")} " +
+                "imgKeys=${obj.optString("imgKeys")} " +
                 "videoKeys=${obj.optString("videoKeys")}"
         )
         val video = obj.optString("video").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
@@ -412,9 +413,28 @@ object DouyinParser : VideoParser {
 (function () {
   var raw = window.__yunxAwemeDetail;
   if (typeof raw === 'string' && raw.length > 0) return 'true';
+  var now = Date.now();
+  var unique = [];
   var imgs = document.querySelectorAll('img');
   for (var i = 0; i < imgs.length; i++) {
-    if (isWorkImage(imgs[i].src || '')) return 'true';
+    var src = imgs[i].src || '';
+    if (!isWorkImage(src)) continue;
+    if (unique.indexOf(src) < 0) unique.push(src);
+  }
+  if (unique.length > 0) {
+    if (!window.__yunxDomFirstSeenAt) {
+      window.__yunxDomFirstSeenAt = now;
+      window.__yunxDomLastCount = unique.length;
+      window.__yunxDomStableSince = now;
+      window.__yunxDomTimeline = [];
+    } else if (unique.length !== window.__yunxDomLastCount) {
+      window.__yunxDomLastCount = unique.length;
+      window.__yunxDomStableSince = now;
+    }
+    window.__yunxDomTimeline.push((now - window.__yunxDomFirstSeenAt) + ':' + unique.length);
+    if (now - window.__yunxDomStableSince >= 1500 || now - window.__yunxDomFirstSeenAt >= 8000) {
+      return 'true';
+    }
   }
   return 'false';
   function isWorkImage(s) {
